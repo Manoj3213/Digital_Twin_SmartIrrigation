@@ -76,7 +76,7 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setErrorMsg(null)
     } catch {
       setBackendOnline(false)
-      setErrorMsg('Flask backend API is unreachable on port 5000. Start backend/app.py (or run.py) to stream data.')
+      setErrorMsg('Backend API is unreachable. Check VITE_API_BASE_URL or ensure the Flask server is running.')
     }
   }, [soilHistoryRange])
 

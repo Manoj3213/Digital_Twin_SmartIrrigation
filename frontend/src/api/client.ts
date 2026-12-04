@@ -12,7 +12,7 @@ import type {
   SystemConfig,
 } from '@/types/twin'
 
-const baseURL = import.meta.env.VITE_API_BASE_URL || ''
+const baseURL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
 
 export const api = axios.create({
   baseURL,

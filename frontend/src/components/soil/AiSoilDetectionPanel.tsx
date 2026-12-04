@@ -204,9 +204,9 @@ export const AiSoilDetectionPanel: React.FC = () => {
         >
           {modelAvailable
             ? calibratedReg
-              ? 'AI Classifier + Calibrated % Ready'
+              ? 'AI Vision + Moisture % Ready'
               : 'AI Classifier Ready (Category Mode)'
-            : 'Model Not Trained Yet (Supply Dataset)'}
+            : 'Model Unavailable'}
         </span>
       </div>
 
@@ -347,7 +347,7 @@ export const AiSoilDetectionPanel: React.FC = () => {
               {analyzing && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-emerald-950/70 text-white backdrop-blur-xs">
                   <Loader2 className="h-8 w-8 animate-spin text-emerald-300" />
-                  <p className="mt-2 text-xs font-semibold">Running 224×224 MobileNetV2 Soil Analysis...</p>
+                  <p className="mt-2 text-xs font-semibold">Running Pillow/NumPy Soil Moisture Vision Analysis...</p>
                 </div>
               )}
             </div>
