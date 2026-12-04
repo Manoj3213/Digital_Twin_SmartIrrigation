@@ -304,13 +304,14 @@ def analyze_crop_suitability():
 
     # Form fields (from multipart form) or JSON
     data = request.form if request.form else (request.get_json(silent=True) or {})
-    avg_temp = float(data.get("avg_temp_c", 29.5))
-    total_rain = float(data.get("total_rainfall_mm", 45.0))
-    soil_o2_pct = float(data.get("soil_o2_pct", 18.5))
-    nitrogen = float(data.get("nitrogen_mg_kg", 65.0))
-    phosphorus = float(data.get("phosphorus_mg_kg", 34.0))
-    potassium = float(data.get("potassium_mg_kg", 60.0))
-    ph_val = float(data.get("ph", 6.7))
+    avg_temp = float(data.get("avg_temp_c") or 29.5)
+    total_rain = float(data.get("total_rainfall_mm") or 45.0)
+    soil_o2_pct = float(data.get("soil_o2_pct") or 0.0)
+    nitrogen = float(data.get("nitrogen_mg_kg") or 0.0)
+    phosphorus = float(data.get("phosphorus_mg_kg") or 0.0)
+    potassium = float(data.get("potassium_mg_kg") or 0.0)
+    ph_val = float(data.get("ph") or 0.0)
+    has_chem_inputs = any(v > 0.0 for v in (soil_o2_pct, nitrogen, phosphorus, potassium, ph_val))
 
     recommendations = []
     for entry in CROP_KNOWLEDGE_BASE:
@@ -335,25 +336,30 @@ def analyze_crop_suitability():
         else:
             reasons.append("Historical rainfall compatible")
 
-        if not (entry["ph_min"] <= ph_val <= entry["ph_max"]):
-            score -= 15.0
-            warnings.append(f"Soil pH {ph_val} outside {entry['ph_min']}–{entry['ph_max']}")
+        if has_chem_inputs:
+            if ph_val > 0.0:
+                if not (entry["ph_min"] <= ph_val <= entry["ph_max"]):
+                    score -= 15.0
+                    warnings.append(f"Soil pH {ph_val} outside {entry['ph_min']}–{entry['ph_max']}")
 
-        if soil_o2_pct < entry["o2_min"]:
-            score -= 15.0
-            warnings.append(f"Soil O₂ ({soil_o2_pct}%) below optimal {entry['o2_min']}%")
+            if soil_o2_pct > 0.0:
+                if soil_o2_pct < entry["o2_min"]:
+                    score -= 15.0
+                    warnings.append(f"Soil O₂ ({soil_o2_pct}%) below optimal {entry['o2_min']}%")
+                else:
+                    reasons.append(f"Soil O₂ ({soil_o2_pct}%) supports root respiration")
+
+            if nitrogen > 0.0 and nitrogen < entry["n_min"]:
+                score -= 10.0
+                warnings.append(f"Low Nitrogen ({nitrogen} < {entry['n_min']} mg/kg)")
+            if phosphorus > 0.0 and phosphorus < entry["p_min"]:
+                score -= 10.0
+                warnings.append(f"Low Phosphorus ({phosphorus} < {entry['p_min']} mg/kg)")
+            if potassium > 0.0 and potassium < entry["k_min"]:
+                score -= 8.0
+                warnings.append(f"Low Potassium ({potassium} < {entry['k_min']} mg/kg)")
         else:
-            reasons.append(f"Soil O₂ ({soil_o2_pct}%) supports root respiration")
-
-        if nitrogen < entry["n_min"]:
-            score -= 10.0
-            warnings.append(f"Low Nitrogen ({nitrogen} < {entry['n_min']} mg/kg)")
-        if phosphorus < entry["p_min"]:
-            score -= 10.0
-            warnings.append(f"Low Phosphorus ({phosphorus} < {entry['p_min']} mg/kg)")
-        if potassium < entry["k_min"]:
-            score -= 8.0
-            warnings.append(f"Low Potassium ({potassium} < {entry['k_min']} mg/kg)")
+            warnings.append("Chemical properties left at 0; scored by location climate & rainfall")
 
         recommendations.append({
             "crop": entry["crop"],

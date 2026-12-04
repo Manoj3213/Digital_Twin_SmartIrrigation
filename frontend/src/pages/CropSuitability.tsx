@@ -54,11 +54,11 @@ export const CropSuitability: React.FC = () => {
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [chem, setChem] = useState({
-    soil_o2_pct: 18.5,
-    nitrogen_mg_kg: 62,
-    phosphorus_mg_kg: 32,
-    potassium_mg_kg: 58,
-    ph: 6.8,
+    soil_o2_pct: 0,
+    nitrogen_mg_kg: 0,
+    phosphorus_mg_kg: 0,
+    potassium_mg_kg: 0,
+    ph: 0,
   })
   const [analyzing, setAnalyzing] = useState(false)
   const [analysis, setAnalysis] = useState<{
@@ -337,19 +337,25 @@ export const CropSuitability: React.FC = () => {
             </p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 text-xs">
               {[
-                { k: 'soil_o2_pct', label: 'Soil O₂ Content (%)', step: '0.5' },
-                { k: 'phosphorus_mg_kg', label: 'Phosphorus P (mg/kg)', step: '1' },
-                { k: 'nitrogen_mg_kg', label: 'Nitrogen N (mg/kg)', step: '1' },
-                { k: 'potassium_mg_kg', label: 'Potassium K (mg/kg)', step: '1' },
-                { k: 'ph', label: 'Soil pH', step: '0.1' },
+                { k: 'soil_o2_pct', label: 'Soil O₂ Content (%)', step: '0.5', min: '0' },
+                { k: 'phosphorus_mg_kg', label: 'Phosphorus P (mg/kg)', step: '1', min: '0' },
+                { k: 'nitrogen_mg_kg', label: 'Nitrogen N (mg/kg)', step: '1', min: '0' },
+                { k: 'potassium_mg_kg', label: 'Potassium K (mg/kg)', step: '1', min: '0' },
+                { k: 'ph', label: 'Soil pH', step: '0.1', min: '0' },
               ].map((f) => (
                 <label key={f.k} className="block">
                   <span className="font-semibold text-slate-700">{f.label}</span>
                   <input
                     type="number"
+                    min={f.min}
                     step={f.step}
                     value={chem[f.k as keyof typeof chem]}
-                    onChange={(e) => setChem((p) => ({ ...p, [f.k]: Number(e.target.value) }))}
+                    onChange={(e) =>
+                      setChem((p) => ({
+                        ...p,
+                        [f.k]: e.target.value === '' ? 0 : Number(e.target.value),
+                      }))
+                    }
                     className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
                   />
                 </label>
