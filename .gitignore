@@ -1,0 +1,17 @@
+node_modules/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+venv/
+.venv/
+.env
+.env.*
+!.env.example
+dist/
+build/
+backend/data/
+backend/firebase-key.json
+*.zip
+.DS_Store
+Thumbs.db
