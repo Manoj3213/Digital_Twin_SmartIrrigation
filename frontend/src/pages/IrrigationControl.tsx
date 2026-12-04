@@ -3,6 +3,7 @@ import { Droplets, ShieldAlert, CheckCircle2, Clock, Power, Sliders } from 'luci
 import { twinApi } from '@/api/client'
 import { useTwin } from '@/context/TwinContext'
 import { useLanguage } from '@/context/LanguageContext'
+import { AutoIrrigationDemoCard } from '@/components/irrigation/AutoIrrigationDemoCard'
 import type { IrrigationEvent } from '@/types/twin'
 
 export const IrrigationControl: React.FC = () => {
@@ -195,6 +196,9 @@ export const IrrigationControl: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Automatic Irrigation Control (Demo Mode) */}
+      <AutoIrrigationDemoCard />
 
       {/* Irrigation History */}
       <div className="card overflow-hidden">

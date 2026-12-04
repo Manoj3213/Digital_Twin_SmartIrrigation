@@ -19,6 +19,7 @@ import { useLanguage } from '@/context/LanguageContext'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { AiSoilDetectionPanel } from '@/components/soil/AiSoilDetectionPanel'
 import { SoilMoistureGauge } from '@/components/soil/SoilMoistureGauge'
+import { AutoIrrigationDemoCard } from '@/components/irrigation/AutoIrrigationDemoCard'
 
 const CONDITION_TO_SCORE: Record<string, number> = {
   'DRY SOIL': 18,
@@ -147,6 +148,7 @@ export const Dashboard: React.FC = () => {
   if (!reading) {
     return (
       <div className="space-y-6">
+        <AutoIrrigationDemoCard />
         <AiSoilDetectionPanel />
         <div className="card p-8 text-center">
           <p className="text-base font-bold text-slate-900">No Hardware Telemetry Available Yet</p>
@@ -266,6 +268,9 @@ export const Dashboard: React.FC = () => {
 
       {/* NEW DASHBOARD SECTION: AI-Based Soil Moisture Detection */}
       <AiSoilDetectionPanel />
+
+      {/* Automatic Irrigation Control (Demo Mode) */}
+      <AutoIrrigationDemoCard />
 
       {/* Integrated Soil Moisture Gauge + Soil Condition Card + AI Irrigation Status */}
       <div className="grid gap-4 lg:grid-cols-3">

@@ -3,6 +3,7 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { LanguageProvider } from '@/context/LanguageContext'
 import { AuthProvider } from '@/context/AuthContext'
 import { TwinProvider } from '@/context/TwinContext'
+import { DemoIrrigationProvider } from '@/context/DemoIrrigationContext'
 import { AppShell } from '@/components/layout/AppShell'
 import { FarmerLoginModal } from '@/components/auth/FarmerLoginModal'
 import { Home } from '@/pages/Home'
@@ -22,21 +23,23 @@ export default function App() {
       <LanguageProvider>
         <AuthProvider>
           <TwinProvider>
-            <AppShell>
-              <Routes>
-                <Route path="/" element={<Home />} />
-                <Route path="/dashboard" element={<Dashboard />} />
-                <Route path="/crop-suitability" element={<CropSuitability />} />
-                <Route path="/soil-analysis" element={<SoilAnalysis />} />
-                <Route path="/digital-twin" element={<DigitalTwin />} />
-                <Route path="/analytics" element={<Analytics />} />
-                <Route path="/predictions" element={<Predictions />} />
-                <Route path="/irrigation" element={<IrrigationControl />} />
-                <Route path="/alerts" element={<Alerts />} />
-                <Route path="/settings" element={<Settings />} />
-              </Routes>
-            </AppShell>
-            <FarmerLoginModal />
+            <DemoIrrigationProvider>
+              <AppShell>
+                <Routes>
+                  <Route path="/" element={<Home />} />
+                  <Route path="/dashboard" element={<Dashboard />} />
+                  <Route path="/crop-suitability" element={<CropSuitability />} />
+                  <Route path="/soil-analysis" element={<SoilAnalysis />} />
+                  <Route path="/digital-twin" element={<DigitalTwin />} />
+                  <Route path="/analytics" element={<Analytics />} />
+                  <Route path="/predictions" element={<Predictions />} />
+                  <Route path="/irrigation" element={<IrrigationControl />} />
+                  <Route path="/alerts" element={<Alerts />} />
+                  <Route path="/settings" element={<Settings />} />
+                </Routes>
+              </AppShell>
+              <FarmerLoginModal />
+            </DemoIrrigationProvider>
           </TwinProvider>
         </AuthProvider>
       </LanguageProvider>
