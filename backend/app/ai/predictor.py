@@ -55,7 +55,23 @@ class AIPredictorService:
 
         temp_c = float(reading.get("temperature_c", 29.0))
         humidity_pct = float(reading.get("humidity_pct", 65.0))
-        soil_pct = float(reading.get("soil_moisture_pct", 45.0))
+        raw_soil = reading.get("soil_moisture_pct")
+        soil_cond = str(reading.get("soil_condition") or "").upper()
+        cond_midpoints = {
+            "DRY SOIL": 22.0,
+            "MODERATELY MOIST SOIL": 38.0,
+            "MOIST SOIL": 55.0,
+            "VERY WET SOIL": 78.0,
+        }
+        if raw_soil is not None:
+            soil_pct = float(raw_soil)
+            soil_source_note = "calibrated AI soil moisture"
+        elif soil_cond in cond_midpoints:
+            soil_pct = cond_midpoints[soil_cond]
+            soil_source_note = f"coarse midpoint for AI category '{soil_cond}' (uncalibrated)"
+        else:
+            soil_pct = 40.0
+            soil_source_note = "baseline reference (no soil image analyzed yet)"
         solar_w = float(reading.get("solar_power_w", 95.0))
         battery_pct = float(reading.get("battery_level_pct", 75.0))
         tank_liters = float(reading.get("water_tank_liters", 22.0))
@@ -142,6 +158,7 @@ class AIPredictorService:
         awh_runtime_hours = round(battery_wh_available / 45.0, 1)
 
         explanations = [
+            f"Soil baseline source: {soil_source_note}.",
             f"At {temp_c:.1f}°C and {humidity_pct:.0f}% RH (dew point {dew_point:.1f}°C), the Peltier AWG unit is predicted to condense {current_awh_lph:.2f} L/hr now and {total_24h_water_l:.2f} L over the next 24 hours.",
             f"Without irrigation, soil moisture is projected to decline from {soil_pct:.1f}% to {soil_no_irrig[1]:.1f}% in 6 hours and {soil_no_irrig[-1]:.1f}% in 24 hours.",
             f"Recommended irrigation dose: {irrigation_needed_l:.1f} L (~{pump_minutes:.1f} min pump runtime). Tank usable reserve is {usable_tank:.1f} L ({'sufficient' if tank_covers_need else 'harvesting replenishment needed'}).",

@@ -17,15 +17,17 @@ def get_summary():
     if not items:
         return jsonify({"count": 0, "summary": None, "readings": []})
 
-    def _avg(key: str) -> float:
-        vals = [float(r.get(key, 0.0)) for r in items]
-        return round(sum(vals) / len(vals), 2)
+    def _avg(key: str) -> float | None:
+        vals = [float(r[key]) for r in items if r.get(key) is not None]
+        return round(sum(vals) / len(vals), 2) if vals else None
 
-    def _max(key: str) -> float:
-        return round(max(float(r.get(key, 0.0)) for r in items), 2)
+    def _max(key: str) -> float | None:
+        vals = [float(r[key]) for r in items if r.get(key) is not None]
+        return round(max(vals), 2) if vals else None
 
-    def _min(key: str) -> float:
-        return round(min(float(r.get(key, 0.0)) for r in items), 2)
+    def _min(key: str) -> float | None:
+        vals = [float(r[key]) for r in items if r.get(key) is not None]
+        return round(min(vals), 2) if vals else None
 
     summary = {
         "avg_temperature_c": _avg("temperature_c"),

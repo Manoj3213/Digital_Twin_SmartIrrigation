@@ -2,9 +2,11 @@ import React, { useState } from 'react'
 import { AlertTriangle, Bell, Check, Trash2 } from 'lucide-react'
 import { twinApi } from '@/api/client'
 import { useTwin } from '@/context/TwinContext'
+import { useLanguage } from '@/context/LanguageContext'
 
 export const Alerts: React.FC = () => {
   const { alerts, ackAlert, refreshAll } = useTwin()
+  const { t } = useLanguage()
   const [filter, setFilter] = useState<'all' | 'active' | 'critical'>('all')
 
   const filtered = alerts.filter((a) => {
@@ -22,8 +24,8 @@ export const Alerts: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">System Alerts & Notifications</h2>
-          <p className="text-xs text-slate-500">Low battery, low water tank, dry soil, and ESP32 hardware status alerts</p>
+          <h2 className="text-xl font-bold text-slate-900">{t('alertsTitle')}</h2>
+          <p className="text-xs text-slate-500">{t('alertsDesc')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {(['all', 'active', 'critical'] as const).map((f) => (
@@ -43,7 +45,7 @@ export const Alerts: React.FC = () => {
             onClick={clearAck}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
           >
-            <Trash2 className="h-3.5 w-3.5" /> Clear Acknowledged
+            <Trash2 className="h-3.5 w-3.5" /> {t('clearAckBtn')}
           </button>
         </div>
       </div>
@@ -52,7 +54,7 @@ export const Alerts: React.FC = () => {
         {filtered.length === 0 ? (
           <div className="card p-8 text-center">
             <Bell className="mx-auto h-8 w-8 text-emerald-500" />
-            <p className="mt-2 text-sm font-semibold text-slate-800">No matching alerts</p>
+            <p className="mt-2 text-sm font-semibold text-slate-800">{t('noMatchingAlerts')}</p>
             <p className="text-xs text-slate-500">All monitored parameters are within safe thresholds.</p>
           </div>
         ) : (
@@ -98,7 +100,7 @@ export const Alerts: React.FC = () => {
                   onClick={() => ackAlert(a.id)}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
                 >
-                  <Check className="h-3.5 w-3.5" /> Acknowledge
+                  <Check className="h-3.5 w-3.5" /> {t('ackBtn')}
                 </button>
               ) : (
                 <span className="text-xs font-medium text-slate-400">Acknowledged</span>

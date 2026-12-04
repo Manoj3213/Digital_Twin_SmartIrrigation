@@ -12,6 +12,9 @@ dist/
 build/
 backend/data/
 backend/firebase-key.json
+database/*.db
+database/*.db-*
+.pytest_cache/
 *.zip
 .DS_Store
 Thumbs.db

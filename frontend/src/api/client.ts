@@ -5,6 +5,10 @@ import type {
   LatestSensorsResponse,
   PredictionResponse,
   SensorReading,
+  SoilAnalysisRecord,
+  SoilLatestResponse,
+  SoilPredictResponse,
+  SoilThresholds,
   SystemConfig,
 } from '@/types/twin'
 
@@ -12,7 +16,7 @@ const baseURL = import.meta.env.VITE_API_BASE_URL || ''
 
 export const api = axios.create({
   baseURL,
-  timeout: 10000,
+  timeout: 20000,
 })
 
 export const twinApi = {
@@ -28,6 +32,30 @@ export const twinApi = {
   simulateStep: () => api.post('/api/sensors/simulate/step').then((r) => r.data),
   simulateScenario: (scenario: string) =>
     api.post('/api/sensors/simulate/scenario', { scenario }).then((r) => r.data),
+  setSimulatedInputs: (payload: Record<string, number | null>) =>
+    api.post('/api/sensors/simulated-inputs', payload).then((r) => r.data),
+
+  // AI Soil Image Analysis endpoints (proxied cleanly via /api/soil/*; root /predict,/latest,/history,/settings also exposed on Flask)
+  predictSoilImage: (file: File) => {
+    const form = new FormData()
+    form.append('image', file)
+    return api
+      .post<SoilPredictResponse>('/api/soil/predict', form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      .then((r) => r.data)
+  },
+  getLatestSoilAnalysis: () => api.get<SoilLatestResponse>('/api/soil/latest').then((r) => r.data),
+  getSoilHistory: (range: 'all' | 'daily' | 'weekly' = 'all', limit = 100) =>
+    api
+      .get<{ count: number; range: string; records: SoilAnalysisRecord[] }>(
+        `/api/soil/history?range=${range}&limit=${limit}`,
+      )
+      .then((r) => r.data),
+  updateSoilThresholds: (payload: Partial<SystemConfig>) =>
+    api
+      .post<{ status: string; config: SystemConfig; thresholds: SoilThresholds }>('/api/soil/settings', payload)
+      .then((r) => r.data),
 
   getIrrigationStatus: () => api.get('/api/irrigation/status').then((r) => r.data),
   controlPump: (pump_on: boolean, reason?: string) =>

@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react'
 import { Bar, Line } from 'react-chartjs-2'
 import { BrainCircuit, CalendarClock, Droplets, RefreshCw, Sparkles, Sun } from 'lucide-react'
 import { twinApi } from '@/api/client'
+import { useLanguage } from '@/context/LanguageContext'
 import type { PredictionResponse } from '@/types/twin'
 
 export const Predictions: React.FC = () => {
+  const { t } = useLanguage()
   const [pred, setPred] = useState<PredictionResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -50,16 +52,16 @@ export const Predictions: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">AI Prediction & Irrigation Scheduler</h2>
+          <h2 className="text-xl font-bold text-slate-900">{t('predTitle')}</h2>
           <p className="text-xs text-slate-500">
-            Scikit-learn RandomForest (Atmospheric Water Yield) & GradientBoosting (Soil Moisture Trajectory)
+            {t('predDesc')}
           </p>
         </div>
         <button
           onClick={loadLivePrediction}
           className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
         >
-          <RefreshCw className="h-3.5 w-3.5" /> Predict from Current Sensors
+          <RefreshCw className="h-3.5 w-3.5" /> {t('predictNowBtn')}
         </button>
       </div>
 
@@ -70,7 +72,7 @@ export const Predictions: React.FC = () => {
           {/* Summary KPIs */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="card p-4">
-              <p className="text-xs font-semibold text-slate-500">Predicted 24h Water Yield</p>
+              <p className="text-xs font-semibold text-slate-500">{t('predWaterKpi')}</p>
               <p className="mt-1 flex items-baseline gap-1 text-2xl font-bold text-sky-700">
                 {pred.predicted_24h_water_liters} <span className="text-sm font-medium">L</span>
               </p>
@@ -78,7 +80,7 @@ export const Predictions: React.FC = () => {
             </div>
 
             <div className="card p-4">
-              <p className="text-xs font-semibold text-slate-500">Projected 24h Soil Moisture</p>
+              <p className="text-xs font-semibold text-slate-500">{t('predSoilKpi')}</p>
               <p className="mt-1 flex items-baseline gap-1 text-2xl font-bold text-emerald-700">
                 {pred.predicted_24h_soil_moisture_pct} <span className="text-sm font-medium">%</span>
               </p>
@@ -86,7 +88,7 @@ export const Predictions: React.FC = () => {
             </div>
 
             <div className="card p-4">
-              <p className="text-xs font-semibold text-slate-500">Irrigation Requirement</p>
+              <p className="text-xs font-semibold text-slate-500">{t('irrigReqKpi')}</p>
               <p className="mt-1 flex items-baseline gap-1 text-2xl font-bold text-slate-900">
                 {pred.irrigation_requirement_liters} <span className="text-sm font-medium">L</span>
               </p>
@@ -96,7 +98,7 @@ export const Predictions: React.FC = () => {
             </div>
 
             <div className="card p-4">
-              <p className="text-xs font-semibold text-slate-500">24h Solar Energy Budget</p>
+              <p className="text-xs font-semibold text-slate-500">{t('solarBudgetKpi')}</p>
               <p className="mt-1 flex items-baseline gap-1 text-2xl font-bold text-amber-600">
                 {pred.solar_forecast_24h_wh} <span className="text-sm font-medium">Wh</span>
               </p>
@@ -109,7 +111,7 @@ export const Predictions: React.FC = () => {
             <div className="flex items-center gap-3">
               <CalendarClock className="h-6 w-6 text-emerald-700" />
               <div>
-                <p className="text-xs font-semibold uppercase text-emerald-800">Recommended Irrigation Schedule</p>
+                <p className="text-xs font-semibold uppercase text-emerald-800">{t('recScheduleTitle')}</p>
                 <p className="text-sm font-bold text-emerald-950">{pred.recommended_schedule_window}</p>
               </div>
             </div>
@@ -191,7 +193,7 @@ export const Predictions: React.FC = () => {
             <div className="card p-5">
               <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
                 <Sparkles className="h-4 w-4 text-emerald-600" />
-                AI Decision Explanations
+                {t('aiExplainTitle')}
               </h3>
               <ul className="mt-3 space-y-2.5 text-sm text-slate-700">
                 {pred.explanations.map((line, i) => (
@@ -215,7 +217,7 @@ export const Predictions: React.FC = () => {
             <form onSubmit={runWhatIf} className="card p-5">
               <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
                 <BrainCircuit className="h-4 w-4 text-sky-600" />
-                What-If AI Simulator
+                {t('whatIfTitle')}
               </h3>
               <p className="mt-1 text-xs text-slate-500">Test custom climate & sensor inputs on the Scikit-learn models</p>
               <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
@@ -244,7 +246,7 @@ export const Predictions: React.FC = () => {
                 disabled={loading}
                 className="mt-4 w-full rounded-xl bg-sky-600 py-2 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-60"
               >
-                {loading ? 'Running Scikit-learn Inference...' : 'Run What-If Prediction'}
+                {loading ? 'Running Scikit-learn Inference...' : t('runWhatIfBtn')}
               </button>
             </form>
           </div>

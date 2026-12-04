@@ -1,5 +1,6 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
+import { useLanguage } from '@/context/LanguageContext'
 import {
   Sun,
   Droplets,
@@ -52,6 +53,7 @@ const workflowSteps = [
 ]
 
 export const Home: React.FC = () => {
+  const { t } = useLanguage()
   return (
     <div className="space-y-6">
       {/* Hero */}
@@ -60,22 +62,20 @@ export const Home: React.FC = () => {
           <div>
             <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-emerald-200">
               <Leaf className="h-3.5 w-3.5" />
-              Sustainable Semi-Arid Precision Agriculture
+              {t('heroBadge')}
             </span>
             <h2 className="mt-3 text-2xl font-bold leading-tight sm:text-3xl">
-              Solar-Powered Atmospheric Water Harvesting Digital Twin for Smart Irrigation
+              {t('heroTitle')}
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-emerald-100/90">
-              An end-to-end cyber-physical platform combining off-grid solar photovoltaics, Peltier atmospheric
-              water condensation, ESP32 IoT telemetry, Firebase persistence, Scikit-learn forecasting, and an
-              interactive Three.js Digital Twin.
+              {t('heroDesc')}
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <Link
                 to="/dashboard"
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-400"
               >
-                Open Live Dashboard
+                {t('openDashboard')}
                 <ArrowRight className="h-4 w-4" />
               </Link>
               <Link
@@ -83,7 +83,7 @@ export const Home: React.FC = () => {
                 className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/20"
               >
                 <Box className="h-4 w-4" />
-                Launch 3D Digital Twin
+                {t('launchTwin')}
               </Link>
             </div>
           </div>
@@ -94,12 +94,13 @@ export const Home: React.FC = () => {
               controls
               muted
               playsInline
+              preload="metadata"
               className="aspect-video w-full object-cover"
             />
             <div className="flex items-center justify-between bg-slate-950/90 px-3 py-2 text-xs text-slate-300">
-              <span>Prototype Concept & Field Workflow Video</span>
+              <span>{t('prototypeVideoTitle')}</span>
               <Link to="/digital-twin" className="font-semibold text-sky-300 hover:underline">
-                Interactive 3D View →
+                {t('interactive3dLink')}
               </Link>
             </div>
           </div>
@@ -112,10 +113,9 @@ export const Home: React.FC = () => {
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
             <CloudRain className="h-5 w-5" />
           </div>
-          <h3 className="mt-3 font-bold text-slate-900">Zero-Groundwater Water Generation</h3>
+          <h3 className="mt-3 font-bold text-slate-900">{t('ben1Title')}</h3>
           <p className="mt-1.5 text-sm text-slate-600">
-            Harvests moisture directly from ambient air using solar-driven Peltier cooling, enabling irrigation in
-            semi-arid rain-fed regions without depleting borewells.
+            {t('ben1Desc')}
           </p>
         </div>
 
@@ -123,10 +123,9 @@ export const Home: React.FC = () => {
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
             <Activity className="h-5 w-5" />
           </div>
-          <h3 className="mt-3 font-bold text-slate-900">Real-Time Virtual Synchronization</h3>
+          <h3 className="mt-3 font-bold text-slate-900">{t('ben2Title')}</h3>
           <p className="mt-1.5 text-sm text-slate-600">
-            Mirrors physical ESP32 hardware sensors—temperature, humidity, soil moisture, PV wattage, battery SoC,
-            and tank volume—into a live Three.js twin with strict Simulation vs Hardware separation.
+            {t('ben2Desc')}
           </p>
         </div>
 
@@ -134,10 +133,9 @@ export const Home: React.FC = () => {
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
             <ShieldCheck className="h-5 w-5" />
           </div>
-          <h3 className="mt-3 font-bold text-slate-900">AI Forecasting & Safe Control</h3>
+          <h3 className="mt-3 font-bold text-slate-900">{t('ben3Title')}</h3>
           <p className="mt-1.5 text-sm text-slate-600">
-            Scikit-learn regression models predict 24-hour water yield and soil moisture decline, while hardware
-            safety interlocks prevent pump dry-run and deep battery discharge.
+            {t('ben3Desc')}
           </p>
         </div>
       </section>
@@ -146,13 +144,13 @@ export const Home: React.FC = () => {
       <section className="card p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-lg font-bold text-slate-900">End-to-End System Workflow</h3>
+            <h3 className="text-lg font-bold text-slate-900">{t('workflowTitle')}</h3>
             <p className="text-xs text-slate-500">
-              How physical energy, atmospheric condensation, IoT telemetry, AI models, and irrigation actuators work together
+              {t('workflowDesc')}
             </p>
           </div>
           <Link to="/predictions" className="text-xs font-semibold text-emerald-700 hover:underline">
-            View AI Forecast →
+            {t('viewForecast')}
           </Link>
         </div>
 

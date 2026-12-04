@@ -2,9 +2,11 @@ import React, { useEffect, useState } from 'react'
 import { Droplets, ShieldAlert, CheckCircle2, Clock, Power, Sliders } from 'lucide-react'
 import { twinApi } from '@/api/client'
 import { useTwin } from '@/context/TwinContext'
+import { useLanguage } from '@/context/LanguageContext'
 import type { IrrigationEvent } from '@/types/twin'
 
 export const IrrigationControl: React.FC = () => {
+  const { t } = useLanguage()
   const { pump, reading, togglePump, switchIrrigationMode } = useTwin()
   const [events, setEvents] = useState<IrrigationEvent[]>([])
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null)
@@ -39,9 +41,9 @@ export const IrrigationControl: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">Irrigation Control & Safety Interlocks</h2>
+        <h2 className="text-xl font-bold text-slate-900">{t('irrigCtrlTitle')}</h2>
         <p className="text-xs text-slate-500">
-          Manual ON/OFF control, automated moisture-driven scheduling, tank water verification, and hardware confirmation
+          {t('irrigCtrlDesc')}
         </p>
       </div>
 
@@ -72,7 +74,7 @@ export const IrrigationControl: React.FC = () => {
         <div className="card p-5">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Sliders className="h-4 w-4 text-sky-600" />
-            Control Mode
+            {t('controlModeTitle')}
           </h3>
           <p className="mt-1 text-xs text-slate-500">
             Automatic mode starts below {pump?.soil_moisture_min ?? 35}% soil moisture and stops at{' '}
@@ -95,8 +97,12 @@ export const IrrigationControl: React.FC = () => {
           </div>
           <div className="mt-4 space-y-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
             <div className="flex justify-between">
-              <span>Current Soil Moisture</span>
-              <span className="font-bold text-slate-900">{reading?.soil_moisture_pct ?? '--'}%</span>
+              <span>Current Soil Moisture (AI / Sensor)</span>
+              <span className="font-bold text-slate-900">
+                {reading?.soil_moisture_pct != null
+                  ? `${reading.soil_moisture_pct}%`
+                  : reading?.soil_condition || 'Awaiting AI Photo'}
+              </span>
             </div>
             <div className="flex justify-between">
               <span>Start Threshold</span>
@@ -113,7 +119,7 @@ export const IrrigationControl: React.FC = () => {
         <div className="card p-5">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Power className="h-4 w-4 text-emerald-600" />
-            Pump Actuator Control
+            {t('pumpActuatorTitle')}
           </h3>
           <div className="mt-4 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-4">
             <div>
@@ -135,14 +141,14 @@ export const IrrigationControl: React.FC = () => {
               onClick={() => handlePumpToggle(true)}
               className="rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Start Pump (ON)
+              {t('startPumpBtn')}
             </button>
             <button
               disabled={busy || !pump?.is_on}
               onClick={() => handlePumpToggle(false)}
               className="rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Stop Pump (OFF)
+              {t('stopPumpBtn')}
             </button>
           </div>
 
@@ -162,7 +168,7 @@ export const IrrigationControl: React.FC = () => {
         <div className="card p-5">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Droplets className="h-4 w-4 text-sky-600" />
-            Water & Power Interlocks
+            {t('safetyInterlocksTitle')}
           </h3>
           <div className="mt-4 space-y-3 text-xs">
             <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2.5">
@@ -195,7 +201,7 @@ export const IrrigationControl: React.FC = () => {
         <div className="card-header">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Clock className="h-4 w-4 text-sky-600" />
-            Irrigation Event History
+            {t('irrigHistTitle')}
           </h3>
         </div>
         <div className="overflow-x-auto">

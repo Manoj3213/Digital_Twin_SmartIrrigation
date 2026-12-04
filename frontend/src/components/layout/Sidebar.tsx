@@ -12,18 +12,23 @@ import {
   Settings,
   X,
   Sun,
+  ScanLine,
+  MapPinned,
 } from 'lucide-react'
 import { useTwin } from '@/context/TwinContext'
+import { useLanguage } from '@/context/LanguageContext'
 
 const navItems = [
-  { to: '/', icon: Home, label: 'Home' },
-  { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/digital-twin', icon: Box, label: 'Digital Twin 3D' },
-  { to: '/analytics', icon: BarChart3, label: 'Analytics' },
-  { to: '/predictions', icon: BrainCircuit, label: 'AI Prediction' },
-  { to: '/irrigation', icon: Droplets, label: 'Irrigation Control' },
-  { to: '/alerts', icon: Bell, label: 'Alerts' },
-  { to: '/settings', icon: Settings, label: 'Settings' },
+  { to: '/', icon: Home, key: 'navHome' },
+  { to: '/dashboard', icon: LayoutDashboard, key: 'navDashboard' },
+  { to: '/crop-suitability', icon: MapPinned, key: 'navCropSuitability' },
+  { to: '/soil-analysis', icon: ScanLine, key: 'navSoilAnalysis' },
+  { to: '/digital-twin', icon: Box, key: 'navDigitalTwin' },
+  { to: '/analytics', icon: BarChart3, key: 'navAnalytics' },
+  { to: '/predictions', icon: BrainCircuit, key: 'navPredictions' },
+  { to: '/irrigation', icon: Droplets, key: 'navIrrigation' },
+  { to: '/alerts', icon: Bell, key: 'navAlerts' },
+  { to: '/settings', icon: Settings, key: 'navSettings' },
 ]
 
 interface SidebarProps {
@@ -33,6 +38,7 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ open, onClose }) => {
   const { unackAlerts } = useTwin()
+  const { t } = useLanguage()
 
   return (
     <>
@@ -54,8 +60,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onClose }) => {
               <Sun className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-sm font-bold leading-tight text-white">Solar AWH Twin</p>
-              <p className="text-[11px] text-emerald-300/80">Smart Irrigation System</p>
+              <p className="text-sm font-bold leading-tight text-white">{t('brandTitle')}</p>
+              <p className="text-[11px] text-emerald-300/80">{t('brandSubtitle')}</p>
             </div>
           </div>
           <button
@@ -68,7 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onClose }) => {
         </div>
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-          {navItems.map(({ to, icon: Icon, label }) => (
+          {navItems.map(({ to, icon: Icon, key }) => (
             <NavLink
               key={to}
               to={to}
@@ -84,7 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onClose }) => {
               }
             >
               <Icon className="h-4 w-4 shrink-0" />
-              <span className="flex-1">{label}</span>
+              <span className="flex-1">{t(key)}</span>
               {to === '/digital-twin' && (
                 <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
                   3D
@@ -100,8 +106,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ open, onClose }) => {
         </nav>
 
         <div className="border-t border-white/10 px-4 py-3 text-xs text-slate-400">
-          <p className="font-medium text-emerald-300">Solar-Powered AWH</p>
-          <p className="mt-0.5">ESP32 · Firebase · Scikit-learn · Three.js</p>
+          <p className="font-medium text-emerald-300">{t('sidebarTagline')}</p>
+          <p className="mt-0.5">{t('sidebarFeatures')}</p>
         </div>
       </aside>
     </>

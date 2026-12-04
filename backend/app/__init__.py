@@ -8,10 +8,13 @@ from flask_cors import CORS
 from app.config import Config
 from app.routes.alerts import alerts_bp
 from app.routes.analytics import analytics_bp
+from app.routes.auth import auth_bp
+from app.routes.crop_suitability import crop_suitability_bp
 from app.routes.irrigation import irrigation_bp
 from app.routes.predictions import predictions_bp
 from app.routes.sensors import sensors_bp
 from app.routes.settings import settings_bp
+from app.routes.soil_ai import soil_ai_bp
 from app.services.firebase_service import firebase_service
 from app.services.mqtt_service import mqtt_service
 
@@ -20,7 +23,14 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 
 def create_app() -> Flask:
     app = Flask(__name__)
-    CORS(app, resources={r"/api/*": {"origins": Config.CORS_ORIGINS}})
+    app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # 10 MB upload guard
+    CORS(app, resources={
+        r"/api/*": {"origins": Config.CORS_ORIGINS},
+        r"/predict": {"origins": Config.CORS_ORIGINS},
+        r"/history": {"origins": Config.CORS_ORIGINS},
+        r"/latest": {"origins": Config.CORS_ORIGINS},
+        r"/settings": {"origins": Config.CORS_ORIGINS},
+    })
 
     app.register_blueprint(sensors_bp)
     app.register_blueprint(irrigation_bp)
@@ -28,6 +38,9 @@ def create_app() -> Flask:
     app.register_blueprint(alerts_bp)
     app.register_blueprint(settings_bp)
     app.register_blueprint(analytics_bp)
+    app.register_blueprint(soil_ai_bp)
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(crop_suitability_bp)
 
     @app.get("/api/health")
     def health():

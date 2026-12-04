@@ -1,0 +1,275 @@
+"""Map-based historical weather, visual soil/plant image cues, chemical NPK/O2 profile, and crop suitability recommendations."""
+from __future__ import annotations
+
+import io
+from datetime import date, timedelta
+from typing import Any
+
+import numpy as np
+import requests
+from flask import Blueprint, jsonify, request
+from PIL import Image
+
+crop_suitability_bp = Blueprint("crop_suitability", __name__, url_prefix="/api/crop-suitability")
+
+CROP_KNOWLEDGE_BASE = [
+    {
+        "crop": "Pearl Millet (Bajra)",
+        "temp_min": 22, "temp_max": 39,
+        "rain_30d_min": 15, "rain_30d_max": 220,
+        "ph_min": 5.5, "ph_max": 8.0,
+        "n_min": 40, "p_min": 20, "k_min": 30, "o2_min": 14,
+        "water_need": "Low",
+        "notes": "Ideal for semi-arid rain-fed plots; pairs efficiently with solar AWH drip pulses.",
+    },
+    {
+        "crop": "Sorghum (Jowar)",
+        "temp_min": 20, "temp_max": 38,
+        "rain_30d_min": 20, "rain_30d_max": 240,
+        "ph_min": 5.5, "ph_max": 8.2,
+        "n_min": 45, "p_min": 22, "k_min": 35, "o2_min": 14,
+        "water_need": "Low–Moderate",
+        "notes": "Drought-resilient grain suited to red loam & black soils with moderate moisture.",
+    },
+    {
+        "crop": "Groundnut (Peanut)",
+        "temp_min": 22, "temp_max": 35,
+        "rain_30d_min": 35, "rain_30d_max": 260,
+        "ph_min": 5.8, "ph_max": 7.5,
+        "n_min": 30, "p_min": 30, "k_min": 40, "o2_min": 17,
+        "water_need": "Moderate",
+        "notes": "Requires well-aerated sandy/red loam (high soil O₂) and balanced phosphorus.",
+    },
+    {
+        "crop": "Maize (Sweetcorn)",
+        "temp_min": 18, "temp_max": 34,
+        "rain_30d_min": 50, "rain_30d_max": 320,
+        "ph_min": 5.5, "ph_max": 7.5,
+        "n_min": 80, "p_min": 35, "k_min": 50, "o2_min": 16,
+        "water_need": "Moderate–High",
+        "notes": "Strong yield with adequate nitrogen & scheduled drip irrigation.",
+    },
+    {
+        "crop": "Red Gram (Pigeon Pea)",
+        "temp_min": 21, "temp_max": 37,
+        "rain_30d_min": 25, "rain_30d_max": 250,
+        "ph_min": 5.5, "ph_max": 7.8,
+        "n_min": 25, "p_min": 28, "k_min": 30, "o2_min": 15,
+        "water_need": "Low–Moderate",
+        "notes": "Deep-rooted legume that fixes atmospheric nitrogen in semi-arid regions.",
+    },
+    {
+        "crop": "Tomato / Drip Vegetables",
+        "temp_min": 18, "temp_max": 32,
+        "rain_30d_min": 40, "rain_30d_max": 220,
+        "ph_min": 5.8, "ph_max": 7.2,
+        "n_min": 75, "p_min": 40, "k_min": 70, "o2_min": 17,
+        "water_need": "High (Precision Drip)",
+        "notes": "High-value crop best grown with controlled solar-AWH drip and rich P/K nutrition.",
+    },
+    {
+        "crop": "Rice (Paddy)",
+        "temp_min": 20, "temp_max": 35,
+        "rain_30d_min": 140, "rain_30d_max": 600,
+        "ph_min": 5.0, "ph_max": 7.5,
+        "n_min": 90, "p_min": 35, "k_min": 50, "o2_min": 8,
+        "water_need": "Very High",
+        "notes": "Requires abundant rainfall/water supply; not recommended for scarce AWH-only drylands.",
+    },
+]
+
+
+@crop_suitability_bp.get("/weather")
+def fetch_location_weather():
+    lat = float(request.args.get("lat", "14.6819"))  # Default: Anantapur, Andhra Pradesh
+    lon = float(request.args.get("lon", "77.6006"))
+
+    end_d = date.today() - timedelta(days=2)
+    start_d = end_d - timedelta(days=29)
+
+    try:
+        # 1. Current weather moisture / humidity / temp from Open-Meteo Forecast
+        cur_resp = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": "temperature_2m,relative_humidity_2m,rain,soil_moisture_0_to_1cm",
+                "timezone": "auto",
+            },
+            timeout=8,
+        )
+        cur_resp.raise_for_status()
+        cur_json = cur_resp.json().get("current", {})
+
+        # 2. 30-day Historical weather archive
+        hist_resp = requests.get(
+            "https://archive-api.open-meteo.com/v1/archive",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "start_date": start_d.isoformat(),
+                "end_date": end_d.isoformat(),
+                "daily": "temperature_2m_mean,relative_humidity_2m_mean,precipitation_sum",
+                "timezone": "auto",
+            },
+            timeout=10,
+        )
+        hist_resp.raise_for_status()
+        daily = hist_resp.json().get("daily", {})
+
+        temps = [t for t in (daily.get("temperature_2m_mean") or []) if t is not None]
+        hums = [h for h in (daily.get("relative_humidity_2m_mean") or []) if h is not None]
+        rains = [r for r in (daily.get("precipitation_sum") or []) if r is not None]
+
+        return jsonify({
+            "source": "OPEN_METEO_LIVE",
+            "latitude": round(lat, 4),
+            "longitude": round(lon, 4),
+            "current": {
+                "temperature_c": cur_json.get("temperature_2m"),
+                "humidity_pct": cur_json.get("relative_humidity_2m"),
+                "rain_mm": cur_json.get("rain"),
+                "satellite_surface_soil_moisture_m3m3": cur_json.get("soil_moisture_0_to_1cm"),
+            },
+            "historical_30d": {
+                "dates": daily.get("time") or [],
+                "temp_mean_c": daily.get("temperature_2m_mean") or [],
+                "humidity_mean_pct": daily.get("relative_humidity_2m_mean") or [],
+                "precipitation_mm": daily.get("precipitation_sum") or [],
+                "avg_temp_c": round(sum(temps) / len(temps), 1) if temps else 29.0,
+                "avg_humidity_pct": round(sum(hums) / len(hums), 1) if hums else 60.0,
+                "total_rainfall_mm": round(sum(rains), 1) if rains else 0.0,
+            },
+        })
+    except Exception as exc:
+        return jsonify({
+            "source": "UNAVAILABLE",
+            "latitude": round(lat, 4),
+            "longitude": round(lon, 4),
+            "error": f"Could not reach Open-Meteo weather API ({exc}). Enter weather/soil parameters manually.",
+        }), 502
+
+
+def _extract_visual_image_cues(raw_bytes: bytes) -> dict[str, Any]:
+    """Compute honest RGB/HSV visual indicators (moisture darkness, green vigor, texture) without faking chemical NPK."""
+    img = Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((224, 224))
+    arr = np.asarray(img, dtype=np.float32) / 255.0
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    brightness = float(np.mean(arr))
+    green_excess = float(np.mean(g - 0.5 * (r + b)))
+    red_iron_tint = float(np.mean(r - b))
+    texture_var = float(np.std(arr))
+
+    # Visual soil-surface / plant cues (NOT chemical lab ppm measurements)
+    if green_excess > 0.05:
+        sample_kind = "Plant / Leaf Canopy Detected"
+        vigor = "Healthy Chlorophyll" if green_excess > 0.1 else "Mild Chlorosis / Stress"
+    else:
+        sample_kind = "Bare Soil Surface Detected"
+        vigor = "Dark / Organic or Moist Surface" if brightness < 0.38 else "Light / Dry Mineral Surface"
+
+    return {
+        "visual_sample_type": sample_kind,
+        "visual_assessment": vigor,
+        "surface_darkness_index": round((1.0 - brightness) * 100.0, 1),
+        "chlorophyll_greenness_index": round(max(0.0, min(100.0, (green_excess + 0.1) * 250.0)), 1),
+        "iron_oxide_redness_index": round(max(0.0, min(100.0, (red_iron_tint + 0.1) * 200.0)), 1),
+        "texture_roughness": round(texture_var * 100.0, 1),
+        "disclaimer": (
+            "RGB images estimate visual surface wetness and foliage greenness only. "
+            "Chemical values (O₂, Nitrogen, Phosphorus, Potassium, pH) come from your entered soil-test card or sensors."
+        ),
+    }
+
+
+@crop_suitability_bp.post("/analyze")
+def analyze_crop_suitability():
+    image_file = request.files.get("image")
+    visual_cues = None
+    if image_file and image_file.filename:
+        try:
+            visual_cues = _extract_visual_image_cues(image_file.read())
+        except Exception as exc:
+            return jsonify({"error": f"Invalid uploaded image: {exc}"}), 400
+
+    # Form fields (from multipart form) or JSON
+    data = request.form if request.form else (request.get_json(silent=True) or {})
+    avg_temp = float(data.get("avg_temp_c", 29.5))
+    total_rain = float(data.get("total_rainfall_mm", 45.0))
+    soil_o2_pct = float(data.get("soil_o2_pct", 18.5))
+    nitrogen = float(data.get("nitrogen_mg_kg", 65.0))
+    phosphorus = float(data.get("phosphorus_mg_kg", 34.0))
+    potassium = float(data.get("potassium_mg_kg", 60.0))
+    ph_val = float(data.get("ph", 6.7))
+
+    recommendations = []
+    for entry in CROP_KNOWLEDGE_BASE:
+        score = 100.0
+        reasons = []
+        warnings = []
+
+        if not (entry["temp_min"] <= avg_temp <= entry["temp_max"]):
+            diff = min(abs(avg_temp - entry["temp_min"]), abs(avg_temp - entry["temp_max"]))
+            score -= min(30.0, diff * 4.0)
+            warnings.append(f"30d avg temp {avg_temp}°C outside {entry['temp_min']}–{entry['temp_max']}°C")
+        else:
+            reasons.append(f"Temperature ({avg_temp}°C) fits ideal window")
+
+        if total_rain < entry["rain_30d_min"]:
+            deficit = entry["rain_30d_min"] - total_rain
+            score -= min(35.0, deficit * 0.4)
+            warnings.append(f"Low 30d rain ({total_rain} mm < {entry['rain_30d_min']} mm); supplemental AWH drip needed")
+        elif total_rain > entry["rain_30d_max"]:
+            score -= 20.0
+            warnings.append("Excess rainfall risk")
+        else:
+            reasons.append("Historical rainfall compatible")
+
+        if not (entry["ph_min"] <= ph_val <= entry["ph_max"]):
+            score -= 15.0
+            warnings.append(f"Soil pH {ph_val} outside {entry['ph_min']}–{entry['ph_max']}")
+
+        if soil_o2_pct < entry["o2_min"]:
+            score -= 15.0
+            warnings.append(f"Soil O₂ ({soil_o2_pct}%) below optimal {entry['o2_min']}%")
+        else:
+            reasons.append(f"Soil O₂ ({soil_o2_pct}%) supports root respiration")
+
+        if nitrogen < entry["n_min"]:
+            score -= 10.0
+            warnings.append(f"Low Nitrogen ({nitrogen} < {entry['n_min']} mg/kg)")
+        if phosphorus < entry["p_min"]:
+            score -= 10.0
+            warnings.append(f"Low Phosphorus ({phosphorus} < {entry['p_min']} mg/kg)")
+        if potassium < entry["k_min"]:
+            score -= 8.0
+            warnings.append(f"Low Potassium ({potassium} < {entry['k_min']} mg/kg)")
+
+        recommendations.append({
+            "crop": entry["crop"],
+            "suitability_score": round(max(5.0, min(99.0, score)), 1),
+            "water_need": entry["water_need"],
+            "notes": entry["notes"],
+            "reasons": reasons,
+            "warnings": warnings,
+        })
+
+    recommendations.sort(key=lambda x: x["suitability_score"], reverse=True)
+
+    return jsonify({
+        "visual_analysis": visual_cues,
+        "chemical_properties_used": {
+            "source": "USER_SOIL_TEST_CARD_INPUT",
+            "soil_o2_pct": soil_o2_pct,
+            "nitrogen_mg_kg": nitrogen,
+            "phosphorus_mg_kg": phosphorus,
+            "potassium_mg_kg": potassium,
+            "ph": ph_val,
+        },
+        "climate_summary": {
+            "avg_temp_c": avg_temp,
+            "total_rainfall_mm": total_rain,
+        },
+        "recommended_crops": recommendations,
+    })

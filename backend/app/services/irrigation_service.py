@@ -2,15 +2,16 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Optional
+from typing import Any
 
 from app.services.alert_service import evaluate_alerts
 from app.services.firebase_service import firebase_service, utc_now_iso
 from app.services.mqtt_service import mqtt_service
+from app.services.soil_decision_service import compute_effective_thresholds
 
 
 class IrrigationService:
-    """Manages pump state, safety interlocks, hardware ACKs, and auto-irrigation."""
+    """Manages simulated/hardware pump state, safety interlocks, and auto-irrigation."""
 
     def get_status(self) -> dict[str, Any]:
         cfg = firebase_service.get_config()
@@ -20,18 +21,26 @@ class IrrigationService:
         tank_pct = float(latest.get("tank_level_pct", 0.0)) if latest else 0.0
         battery_pct = float(latest.get("battery_level_pct", 0.0)) if latest else 0.0
         crit_water = float(cfg.get("critical_water_threshold", 8.0))
+        thresholds = compute_effective_thresholds(cfg)
 
+        soil_raw = latest.get("soil_moisture_pct") if latest else None
         return {
             **pump,
             "mode": cfg.get("irrigation_mode", "auto"),
             "data_mode": mode,
+            "is_software_simulation": mode != "hardware",
             "water_available": tank_pct > crit_water,
             "battery_ok": battery_pct > 15.0 if latest else False,
             "tank_level_pct": tank_pct,
             "battery_level_pct": battery_pct,
-            "soil_moisture_pct": float(latest.get("soil_moisture_pct", 0.0)) if latest else None,
-            "soil_moisture_min": float(cfg.get("soil_moisture_min", 35.0)),
-            "soil_moisture_target": float(cfg.get("soil_moisture_target", 62.0)),
+            "soil_moisture_pct": float(soil_raw) if soil_raw is not None else None,
+            "soil_condition": latest.get("soil_condition") if latest else None,
+            "ai_irrigation_status": latest.get("ai_irrigation_status") if latest else None,
+            "soil_moisture_min": thresholds["effective_min_pct"],
+            "soil_moisture_target": thresholds["effective_target_pct"],
+            "waterlogging_threshold": thresholds["effective_waterlogging_pct"],
+            "crop_type": thresholds["crop_type"],
+            "soil_type": thresholds["soil_type"],
         }
 
     def set_mode(self, irrigation_mode: str) -> dict[str, Any]:
@@ -57,7 +66,7 @@ class IrrigationService:
 
         if desired_on:
             if latest is None:
-                blocked = "No sensor telemetry available to verify tank water level"
+                blocked = "No system telemetry available to verify tank water level"
                 firebase_service.set_pump_state({"blocked_reason": blocked})
                 return {"ok": False, "error": blocked, "status": self.get_status()}
 
@@ -78,7 +87,7 @@ class IrrigationService:
                 return {"ok": False, "error": blocked, "status": self.get_status()}
 
             if battery_pct <= 12.0:
-                blocked = f"Safety interlock: battery reserve ({battery_pct:.1f}%) is too low for pump startup"
+                blocked = f"Safety interlock: battery reserve ({battery_pct:.1f}%) is too low for irrigation"
                 firebase_service.set_pump_state({"is_on": False, "requested_state": False, "blocked_reason": blocked})
                 firebase_service.add_irrigation_event({
                     "action": "SAFETY_BLOCK",
@@ -106,7 +115,7 @@ class IrrigationService:
             mqtt_service.publish_pump_command(device_id, desired_on, cfg.get("irrigation_mode", "manual"))
 
         firebase_service.add_irrigation_event({
-            "action": "PUMP_ON" if desired_on else "PUMP_OFF",
+            "action": ("SIMULATED_IRRIGATION_ON" if is_sim else "PUMP_ON") if desired_on else ("SIMULATED_IRRIGATION_OFF" if is_sim else "PUMP_OFF"),
             "mode": cfg.get("irrigation_mode", "manual"),
             "pump_on": desired_on,
             "soil_moisture_pct": latest.get("soil_moisture_pct") if latest else None,
@@ -120,7 +129,7 @@ class IrrigationService:
     def confirm_hardware_ack(self, hardware_pump_on: bool, device_id: str = "esp32") -> dict[str, Any]:
         cfg = firebase_service.get_config()
         flow_lpm = float(cfg.get("pump_flow_rate_lpm", 2.5))
-        pump = firebase_service.set_pump_state({
+        return firebase_service.set_pump_state({
             "confirmed_hardware_state": hardware_pump_on,
             "is_on": hardware_pump_on,
             "hardware_ack_pending": False,
@@ -128,7 +137,6 @@ class IrrigationService:
             "ack_device_id": device_id,
             "flow_rate_lpm": flow_lpm if hardware_pump_on else 0.0,
         })
-        return pump
 
     def evaluate_automatic_control(self, reading: dict[str, Any], is_simulation: bool = True) -> None:
         cfg = firebase_service.get_config()
@@ -137,45 +145,57 @@ class IrrigationService:
 
         pump = firebase_service.get_pump_state()
         pump_on = bool(pump.get("is_on", False))
-        soil = float(reading.get("soil_moisture_pct", 50.0))
+        soil_raw = reading.get("soil_moisture_pct")
+        soil_cond = str(reading.get("soil_condition") or "").upper()
+        ai_status = str(reading.get("ai_irrigation_status") or "").upper()
         tank_pct = float(reading.get("tank_level_pct", 0.0))
         battery_pct = float(reading.get("battery_level_pct", 0.0))
 
-        soil_min = float(cfg.get("soil_moisture_min", 35.0))
-        soil_target = float(cfg.get("soil_moisture_target", 62.0))
+        # Never trigger auto-irrigation when no AI soil analysis or sensor value exists
+        if soil_raw is None and not soil_cond:
+            if pump_on:
+                self.control_pump(False, reason="Auto-irrigation standby: awaiting AI soil image analysis")
+            return
+
+        thresholds = compute_effective_thresholds(cfg)
+        soil_min = thresholds["effective_min_pct"]
+        soil_target = thresholds["effective_target_pct"]
+        waterlog_limit = thresholds["effective_waterlogging_pct"]
         low_water = float(cfg.get("low_water_threshold", 15.0))
         crit_water = float(cfg.get("critical_water_threshold", 8.0))
 
-        if not pump_on:
-            if soil < soil_min:
-                if tank_pct >= low_water and battery_pct >= 20.0:
-                    self.control_pump(
-                        True,
-                        reason=f"Auto-irrigation started: soil {soil:.1f}% < min {soil_min:.0f}% (tank {tank_pct:.1f}%)",
-                    )
-                else:
-                    reason = (
-                        f"Auto-irrigation deferred: tank {tank_pct:.1f}% < {low_water:.0f}%"
-                        if tank_pct < low_water
-                        else f"Auto-irrigation deferred: battery {battery_pct:.1f}% < 20%"
-                    )
-                    firebase_service.set_pump_state({"blocked_reason": reason})
-        else:
-            if soil >= soil_target:
+        needs_irrigation = (
+            ai_status == "IRRIGATION REQUIRED"
+            or soil_cond == "DRY SOIL"
+            or (soil_raw is not None and float(soil_raw) < soil_min)
+        )
+        should_stop = (
+            soil_cond in ("MOIST SOIL", "VERY WET SOIL")
+            or ai_status in ("NOT REQUIRED", "STOP IRRIGATION")
+            or (soil_raw is not None and float(soil_raw) >= soil_target)
+            or (soil_raw is not None and float(soil_raw) >= waterlog_limit)
+        )
+
+        if not pump_on and needs_irrigation:
+            if tank_pct >= low_water and battery_pct >= 20.0:
                 self.control_pump(
-                    False,
-                    reason=f"Auto-irrigation completed: soil reached target {soil:.1f}% (>= {soil_target:.0f}%)",
+                    True,
+                    reason=f"Simulated auto-irrigation started from AI soil state ({soil_cond or f'{soil_raw}%'})",
                 )
-            elif tank_pct <= crit_water:
-                self.control_pump(
-                    False,
-                    reason=f"Auto-irrigation safety cutoff: tank reserve low ({tank_pct:.1f}%)",
+            else:
+                reason = (
+                    f"Auto-irrigation deferred: tank {tank_pct:.1f}% < {low_water:.0f}%"
+                    if tank_pct < low_water
+                    else f"Auto-irrigation deferred: battery {battery_pct:.1f}% < 20%"
                 )
+                firebase_service.set_pump_state({"blocked_reason": reason})
+        elif pump_on:
+            if tank_pct <= crit_water:
+                self.control_pump(False, reason=f"Auto-irrigation safety cutoff: tank reserve low ({tank_pct:.1f}%)")
             elif battery_pct <= 15.0:
-                self.control_pump(
-                    False,
-                    reason=f"Auto-irrigation safety cutoff: battery reserve low ({battery_pct:.1f}%)",
-                )
+                self.control_pump(False, reason=f"Auto-irrigation safety cutoff: battery reserve low ({battery_pct:.1f}%)")
+            elif should_stop:
+                self.control_pump(False, reason=f"Simulated irrigation stopped: soil state is {soil_cond or f'{soil_raw}%'}")
 
 
 irrigation_service = IrrigationService()
@@ -195,7 +215,7 @@ def process_hardware_telemetry(payload: dict[str, Any]) -> dict[str, Any]:
 
     temp_c = float(payload.get("temperature_c", 0.0))
     humidity_pct = float(payload.get("humidity_pct", 0.0))
-    soil_pct = float(payload.get("soil_moisture_pct", 0.0))
+    soil_pct = float(payload["soil_moisture_pct"]) if payload.get("soil_moisture_pct") is not None else None
     solar_w = float(payload.get("solar_power_w", 0.0))
     battery_pct = float(payload.get("battery_level_pct", 0.0))
     tank_liters = payload.get("water_tank_liters")
@@ -219,7 +239,9 @@ def process_hardware_telemetry(payload: dict[str, Any]) -> dict[str, Any]:
         "temperature_c": round(temp_c, 2),
         "humidity_pct": round(humidity_pct, 2),
         "dew_point_c": _dew_point_c(temp_c, humidity_pct),
-        "soil_moisture_pct": round(soil_pct, 2),
+        "soil_moisture_pct": round(soil_pct, 2) if soil_pct is not None else None,
+        "soil_condition": payload.get("soil_condition"),
+        "soil_moisture_source": "HARDWARE_SENSOR" if soil_pct is not None else "NOT_PROVIDED",
         "solar_power_w": round(solar_w, 2),
         "battery_level_pct": round(battery_pct, 2),
         "water_collected_liters": round(float(payload.get("water_collected_liters", 0.0)), 3),

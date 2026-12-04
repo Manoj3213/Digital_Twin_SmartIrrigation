@@ -1,0 +1,6 @@
+image_path,sample_id,soil_type,condition_label,moisture_percentage
+# Example row (uncomment and replace with real agricultural soil photos & oven-dried gravimetric / calibrated probe measurements):
+# train/DRY_SOIL/sample01_angle1.jpg,SAMPLE_001,Red Loam,DRY SOIL,11.4
+# train/MODERATELY_MOIST_SOIL/sample02_angle1.jpg,SAMPLE_002,Red Loam,MODERATELY MOIST SOIL,32.0
+# train/MOIST_SOIL/sample03_angle1.jpg,SAMPLE_003,Clay Loam,MOIST SOIL,49.5
+# train/VERY_WET_SOIL/sample04_angle1.jpg,SAMPLE_004,Clay Loam,VERY WET SOIL,74.2

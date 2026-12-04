@@ -1,6 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { twinApi } from '@/api/client'
-import type { AlertItem, LatestSensorsResponse, PumpStatus, SensorReading, SystemConfig } from '@/types/twin'
+import type {
+  AlertItem,
+  LatestSensorsResponse,
+  PumpStatus,
+  SensorReading,
+  SoilAnalysisRecord,
+  SoilLatestResponse,
+  SystemConfig,
+} from '@/types/twin'
 
 interface TwinContextValue {
   latest: LatestSensorsResponse | null
@@ -10,11 +18,17 @@ interface TwinContextValue {
   alerts: AlertItem[]
   unackAlerts: number
   config: SystemConfig | null
+  soilLatest: SoilLatestResponse | null
+  soilHistory: SoilAnalysisRecord[]
+  soilHistoryRange: 'all' | 'daily' | 'weekly'
+  setSoilHistoryRange: (range: 'all' | 'daily' | 'weekly') => void
   integrations: { firebase_connected: boolean; mqtt_connected: boolean; http_ingestion_endpoint: string } | null
   backendOnline: boolean
   errorMsg: string | null
   refreshAll: (advanceSim?: boolean) => Promise<void>
   applyScenario: (scenario: string) => Promise<void>
+  updateSimulatedInputs: (payload: Record<string, number | null>) => Promise<void>
+  updateSoilThresholds: (payload: Partial<SystemConfig>) => Promise<void>
   togglePump: (desiredOn: boolean, reason?: string) => Promise<{ ok: boolean; error?: string }>
   switchIrrigationMode: (mode: 'auto' | 'manual') => Promise<void>
   saveSettings: (updates: Partial<SystemConfig>) => Promise<void>
@@ -29,6 +43,9 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [alerts, setAlerts] = useState<AlertItem[]>([])
   const [unackAlerts, setUnackAlerts] = useState(0)
   const [config, setConfig] = useState<SystemConfig | null>(null)
+  const [soilLatest, setSoilLatest] = useState<SoilLatestResponse | null>(null)
+  const [soilHistory, setSoilHistory] = useState<SoilAnalysisRecord[]>([])
+  const [soilHistoryRange, setSoilHistoryRange] = useState<'all' | 'daily' | 'weekly'>('all')
   const [integrations, setIntegrations] = useState<{
     firebase_connected: boolean
     mqtt_connected: boolean
@@ -39,11 +56,13 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshAll = useCallback(async (advanceSim = false) => {
     try {
-      const [latestRes, histRes, alertsRes, settingsRes] = await Promise.all([
+      const [latestRes, histRes, alertsRes, settingsRes, soilLatestRes, soilHistRes] = await Promise.all([
         twinApi.getLatestSensors(advanceSim),
         twinApi.getHistory(48),
         twinApi.getAlerts(),
         twinApi.getSettings(),
+        twinApi.getLatestSoilAnalysis(),
+        twinApi.getSoilHistory(soilHistoryRange, 100),
       ])
       setLatest(latestRes)
       setHistory(histRes.readings)
@@ -51,22 +70,23 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUnackAlerts(alertsRes.unacknowledged_count)
       setConfig(settingsRes.config)
       setIntegrations(settingsRes.integrations)
+      setSoilLatest(soilLatestRes)
+      setSoilHistory(soilHistRes.records)
       setBackendOnline(true)
       setErrorMsg(null)
     } catch {
       setBackendOnline(false)
-      setErrorMsg('Flask backend API is unreachable on port 5000. Start backend/run.py to stream live data.')
+      setErrorMsg('Flask backend API is unreachable on port 5000. Start backend/app.py (or run.py) to stream data.')
     }
-  }, [])
+  }, [soilHistoryRange])
 
   useEffect(() => {
     refreshAll(false)
   }, [refreshAll])
 
   useEffect(() => {
-    const intervalMs = Math.max(2000, (config?.polling_interval_sec ?? 4) * 1000)
+    const intervalMs = Math.max(2500, (config?.polling_interval_sec ?? 4) * 1000)
     const id = setInterval(() => {
-      // Advance simulation tick only when data_mode is simulation
       const advance = config?.data_mode !== 'hardware'
       refreshAll(advance)
     }, intervalMs)
@@ -75,6 +95,16 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const applyScenario = async (scenario: string) => {
     await twinApi.simulateScenario(scenario)
+    await refreshAll(false)
+  }
+
+  const updateSimulatedInputs = async (payload: Record<string, number | null>) => {
+    await twinApi.setSimulatedInputs(payload)
+    await refreshAll(false)
+  }
+
+  const updateSoilThresholds = async (payload: Partial<SystemConfig>) => {
+    await twinApi.updateSoilThresholds(payload)
     await refreshAll(false)
   }
 
@@ -116,11 +146,17 @@ export const TwinProvider: React.FC<{ children: React.ReactNode }> = ({ children
         alerts,
         unackAlerts,
         config,
+        soilLatest,
+        soilHistory,
+        soilHistoryRange,
+        setSoilHistoryRange,
         integrations,
         backendOnline,
         errorMsg,
         refreshAll,
         applyScenario,
+        updateSimulatedInputs,
+        updateSoilThresholds,
         togglePump,
         switchIrrigationMode,
         saveSettings,

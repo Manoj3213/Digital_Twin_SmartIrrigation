@@ -1,31 +1,35 @@
-"""Threshold evaluation and alert generation for Solar AWH Smart Irrigation."""
+"""Threshold evaluation and alert generation for Solar AWH & AI Soil Digital Twin."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 from app.services.firebase_service import firebase_service
+from app.services.soil_decision_service import compute_effective_thresholds
 
 
 def evaluate_alerts(reading: dict[str, Any], cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """Inspect a telemetry reading against configured thresholds and raise alerts."""
+    """Inspect telemetry & AI soil moisture state against configured thresholds."""
     created: list[dict[str, Any]] = []
 
     battery = float(reading.get("battery_level_pct", 100.0))
     tank = float(reading.get("tank_level_pct", 100.0))
-    soil = float(reading.get("soil_moisture_pct", 50.0))
+    soil_raw: Optional[float] = reading.get("soil_moisture_pct")
+    soil_cond: Optional[str] = reading.get("soil_condition")
     temp = float(reading.get("temperature_c", 28.0))
     humidity = float(reading.get("humidity_pct", 60.0))
 
     low_bat = float(cfg.get("low_battery_threshold", 20.0))
     low_water = float(cfg.get("low_water_threshold", 15.0))
     crit_water = float(cfg.get("critical_water_threshold", 8.0))
-    soil_min = float(cfg.get("soil_moisture_min", 35.0))
+    thresholds = compute_effective_thresholds(cfg)
+    soil_min = thresholds["effective_min_pct"]
+    waterlog_limit = thresholds["effective_waterlogging_pct"]
 
     if battery <= 15.0:
         a = firebase_service.add_alert_if_new(
             "LOW_BATTERY_CRITICAL",
             "critical",
             "Critical Battery Reserve",
-            f"Battery dropped to {battery:.1f}%. Peltier AWH & pump load shedding recommended.",
+            f"Simulated battery dropped to {battery:.1f}%. Load shedding recommended.",
             battery,
         )
         if a:
@@ -46,7 +50,7 @@ def evaluate_alerts(reading: dict[str, Any], cfg: dict[str, Any]) -> list[dict[s
             "LOW_WATER_CRITICAL",
             "critical",
             "Water Tank Critically Low",
-            f"Tank level at {tank:.1f}%. Pump locked to prevent dry-run damage.",
+            f"Tank level at {tank:.1f}%. Simulated irrigation locked to prevent dry-run.",
             tank,
         )
         if a:
@@ -62,23 +66,26 @@ def evaluate_alerts(reading: dict[str, Any], cfg: dict[str, Any]) -> list[dict[s
         if a:
             created.append(a)
 
-    if soil <= 20.0:
-        a = firebase_service.add_alert_if_new(
-            "DRY_SOIL_CRITICAL",
-            "critical",
-            "Severe Soil Moisture Deficit",
-            f"Soil moisture dropped to {soil:.1f}%. Immediate irrigation required.",
-            soil,
-        )
-        if a:
-            created.append(a)
-    elif soil < soil_min:
+    # AI Soil Condition / Moisture Alerts (never from random values)
+    if soil_cond == "DRY SOIL" or (soil_raw is not None and soil_raw < soil_min):
+        detail = f"{soil_raw:.1f}%" if soil_raw is not None else "DRY SOIL category"
         a = firebase_service.add_alert_if_new(
             "DRY_SOIL",
             "warning",
-            "Dry Soil Threshold Reached",
-            f"Soil moisture at {soil:.1f}% is below minimum {soil_min:.0f}%.",
-            soil,
+            "Dry Soil Warning (AI Image Analysis)",
+            f"AI analysis detected {detail} for {thresholds['crop_type']} on {thresholds['soil_type']} (min {soil_min:.0f}%). Irrigation recommended.",
+            soil_raw,
+        )
+        if a:
+            created.append(a)
+    elif soil_cond == "VERY WET SOIL" or (soil_raw is not None and soil_raw >= waterlog_limit):
+        detail = f"{soil_raw:.1f}%" if soil_raw is not None else "VERY WET SOIL category"
+        a = firebase_service.add_alert_if_new(
+            "HIGH_MOISTURE_WATERLOGGING",
+            "warning",
+            "High Soil Moisture / Waterlogging Warning",
+            f"AI analysis detected {detail} (>= {waterlog_limit:.0f}% limit). Stop simulated irrigation.",
+            soil_raw,
         )
         if a:
             created.append(a)
@@ -95,3 +102,13 @@ def evaluate_alerts(reading: dict[str, Any], cfg: dict[str, Any]) -> list[dict[s
             created.append(a)
 
     return created
+
+
+def record_image_analysis_failure_alert(error_message: str) -> None:
+    firebase_service.add_alert_if_new(
+        "IMAGE_ANALYSIS_FAILURE",
+        "warning",
+        "AI Soil Image Analysis Failed",
+        error_message,
+        None,
+    )

@@ -110,3 +110,15 @@ def simulate_scenario():
     scenario = str(body.get("scenario", "normal"))
     reading = simulation_service.apply_scenario(scenario)
     return jsonify({"scenario": scenario, "reading": reading, "pump": irrigation_service.get_status()})
+
+
+@sensors_bp.post("/simulated-inputs")
+def set_simulated_inputs():
+    """Allow manual entry of simulated non-soil environmental parameters (temp, humidity, solar, battery, tank)."""
+    body = request.get_json(silent=True) or {}
+    reading = simulation_service.set_manual_overrides(body)
+    return jsonify({
+        "status": "ok",
+        "reading": reading,
+        "manual_overrides": simulation_service.get_manual_overrides(),
+    })

@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react'
-import { CheckCircle2, Cpu, Database, Save } from 'lucide-react'
+import { CheckCircle2, Cpu, Database, Globe, Save } from 'lucide-react'
 import { useTwin } from '@/context/TwinContext'
+import { useLanguage } from '@/context/LanguageContext'
+import { LANGUAGES } from '@/i18n/translations'
 import type { SystemConfig } from '@/types/twin'
 
 export const Settings: React.FC = () => {
   const { config, integrations, saveSettings } = useTwin()
+  const { lang, setLang, t } = useLanguage()
   const [form, setForm] = useState<SystemConfig | null>(null)
   const [saved, setSaved] = useState(false)
 
@@ -24,13 +27,38 @@ export const Settings: React.FC = () => {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">System & Sensor Configuration</h2>
-        <p className="text-xs text-slate-500">Configure Hardware vs Simulation mode, thresholds, tank sizing, and ESP32 settings</p>
+        <h2 className="text-xl font-bold text-slate-900">{t('settingsTitle')}</h2>
+        <p className="text-xs text-slate-500">{t('settingsDesc')}</p>
+      </div>
+
+      {/* Farmer Language Selector Card (7 Languages) */}
+      <div className="card border-emerald-200 bg-emerald-50/30 p-5">
+        <div className="flex items-center gap-2">
+          <Globe className="h-4 w-4 text-emerald-700" />
+          <h3 className="text-sm font-bold text-slate-900">{t('farmerLangSection')}</h3>
+        </div>
+        <p className="mt-1 text-xs text-slate-600">{t('farmerLangHint')}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {LANGUAGES.map((l) => (
+            <button
+              key={l.code}
+              type="button"
+              onClick={() => setLang(l.code)}
+              className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                lang === l.code
+                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-emerald-50'
+              }`}
+            >
+              {l.label} ({l.englishName})
+            </button>
+          ))}
+        </div>
       </div>
 
       {saved && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Configuration saved successfully.
+          <CheckCircle2 className="h-4 w-4 text-emerald-600" /> {t('configSavedMsg')}
         </div>
       )}
 
@@ -96,6 +124,35 @@ export const Settings: React.FC = () => {
               onChange={(e) => setForm({ ...form, esp32_device_id: e.target.value })}
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
+          </label>
+
+          <label className="block text-xs">
+            <span className="font-semibold text-slate-700">Crop Type</span>
+            <select
+              value={form.crop_type}
+              onChange={(e) => setForm({ ...form, crop_type: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="Maize / Sweetcorn">Maize / Sweetcorn</option>
+              <option value="Millets (Semi-Arid)">Millets (Semi-Arid)</option>
+              <option value="Rice / Paddy">Rice / Paddy</option>
+              <option value="Tomato / Vegetables">Tomato / Vegetables</option>
+              <option value="Wheat">Wheat</option>
+            </select>
+          </label>
+
+          <label className="block text-xs">
+            <span className="font-semibold text-slate-700">Soil Type</span>
+            <select
+              value={form.soil_type || 'Red Loam'}
+              onChange={(e) => setForm({ ...form, soil_type: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="Sandy Loam">Sandy Loam</option>
+              <option value="Red Loam">Red Loam</option>
+              <option value="Clay Loam">Clay Loam</option>
+              <option value="Black Cotton (Clay)">Black Cotton (Clay)</option>
+            </select>
           </label>
 
           <label className="block text-xs">
@@ -166,7 +223,7 @@ export const Settings: React.FC = () => {
             type="submit"
             className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
           >
-            <Save className="h-4 w-4" /> Save Configuration
+            <Save className="h-4 w-4" /> {t('saveConfigBtn')}
           </button>
         </div>
       </form>

@@ -24,17 +24,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "irrigation_mode": "auto",               # "auto" | "manual"
     "soil_moisture_min": 35.0,
     "soil_moisture_target": 62.0,
+    "waterlogging_threshold": 78.0,
+    "use_custom_thresholds": False,
+    "low_confidence_threshold": 0.55,
     "low_water_threshold": 15.0,             # tank % below which alerts trigger & auto irrigation blocks
     "critical_water_threshold": 8.0,
     "low_battery_threshold": 20.0,           # battery % below which alerts trigger
     "tank_capacity_liters": Config.TANK_CAPACITY_LITERS,
     "solar_rated_watts": Config.SOLAR_RATED_WATTS,
     "pump_flow_rate_lpm": Config.PUMP_FLOW_RATE_LPM,
-    "polling_interval_sec": 3,
+    "polling_interval_sec": 4,
     "hardware_timeout_sec": Config.HARDWARE_TIMEOUT_SECONDS,
     "awh_enabled": True,
     "esp32_device_id": "esp32-awh-01",
-    "crop_type": "Semi-Arid Maize / Millets",
+    "crop_type": "Maize / Sweetcorn",
+    "soil_type": "Red Loam",
     "location_name": "Andhra Pradesh Demo Plot",
 }
 
