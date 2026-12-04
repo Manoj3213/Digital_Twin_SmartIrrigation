@@ -19,14 +19,18 @@ export const Predictions: React.FC = () => {
     water_tank_liters: 26,
   })
 
-  const loadLivePrediction = async () => {
+  const loadLivePrediction = async (retriesLeft = 1) => {
     setLoading(true)
     setError(null)
     try {
       const res = await twinApi.getPredictions()
       setPred(res)
     } catch (err: any) {
-      setError(err?.response?.data?.error || 'Could not load AI predictions.')
+      if (retriesLeft > 0) {
+        await new Promise((r) => setTimeout(r, 1500))
+        return loadLivePrediction(retriesLeft - 1)
+      }
+      setError(err?.response?.data?.error || err?.message || 'Could not load AI predictions.')
     } finally {
       setLoading(false)
     }
@@ -39,6 +43,8 @@ export const Predictions: React.FC = () => {
       const res = await twinApi.predictCustom(whatIf)
       setPred(res)
       setError(null)
+    } catch (err: any) {
+      setError(err?.response?.data?.error || err?.message || 'Could not compute What-If prediction.')
     } finally {
       setLoading(false)
     }
@@ -58,12 +64,18 @@ export const Predictions: React.FC = () => {
           </p>
         </div>
         <button
-          onClick={loadLivePrediction}
+          onClick={() => loadLivePrediction()}
           className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
         >
-          <RefreshCw className="h-3.5 w-3.5" /> {t('predictNowBtn')}
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> {t('predictNowBtn')}
         </button>
       </div>
+
+      {loading && !pred && (
+        <div className="card p-6 text-center text-sm text-slate-500">
+          Loading AI predictions & 24-hour irrigation schedule...
+        </div>
+      )}
 
       {error && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{error}</div>}
 

@@ -16,7 +16,7 @@ const baseURL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '')
 
 export const api = axios.create({
   baseURL,
-  timeout: 20000,
+  timeout: 45000,
 })
 
 export const twinApi = {

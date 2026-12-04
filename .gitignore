@@ -14,6 +14,8 @@ backend/data/
 backend/firebase-key.json
 database/*.db
 database/*.db-*
+backend/app/ai/models/*.joblib
+backend/app/ai/models/metrics.json
 .pytest_cache/
 *.zip
 .DS_Store

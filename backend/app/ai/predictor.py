@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import threading
 from datetime import datetime, timedelta, timezone
@@ -12,6 +13,8 @@ import numpy as np
 
 from app.ai.train_models import train_and_save_models
 from app.config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class AIPredictorService:
@@ -28,11 +31,20 @@ class AIPredictorService:
             awh_path = Config.AI_MODEL_DIR / "awh_yield_model.joblib"
             soil_path = Config.AI_MODEL_DIR / "soil_moisture_model.joblib"
             metrics_path = Config.AI_MODEL_DIR / "metrics.json"
-            if not awh_path.exists() or not soil_path.exists():
-                self._metrics = train_and_save_models(Config.AI_MODEL_DIR)
-            elif metrics_path.exists():
-                with open(metrics_path, "r", encoding="utf-8") as fh:
-                    self._metrics = json.load(fh)
+            if awh_path.exists() and soil_path.exists():
+                try:
+                    if metrics_path.exists():
+                        with open(metrics_path, "r", encoding="utf-8") as fh:
+                            self._metrics = json.load(fh)
+                    self._awh_model = joblib.load(awh_path)
+                    self._soil_model = joblib.load(soil_path)
+                    return
+                except Exception as exc:
+                    logger.warning("Failed to load cached AI joblib models (%s); retraining locally.", exc)
+                    self._awh_model = None
+                    self._soil_model = None
+
+            self._metrics = train_and_save_models(Config.AI_MODEL_DIR)
             self._awh_model = joblib.load(awh_path)
             self._soil_model = joblib.load(soil_path)
 
@@ -53,8 +65,8 @@ class AIPredictorService:
     def predict(self, reading: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
         self._ensure_loaded()
 
-        temp_c = float(reading.get("temperature_c", 29.0))
-        humidity_pct = float(reading.get("humidity_pct", 65.0))
+        temp_c = float(reading.get("temperature_c") if reading.get("temperature_c") is not None else 29.0)
+        humidity_pct = float(reading.get("humidity_pct") if reading.get("humidity_pct") is not None else 65.0)
         raw_soil = reading.get("soil_moisture_pct")
         soil_cond = str(reading.get("soil_condition") or "").upper()
         cond_midpoints = {
@@ -72,14 +84,14 @@ class AIPredictorService:
         else:
             soil_pct = 40.0
             soil_source_note = "baseline reference (no soil image analyzed yet)"
-        solar_w = float(reading.get("solar_power_w", 95.0))
-        battery_pct = float(reading.get("battery_level_pct", 75.0))
-        tank_liters = float(reading.get("water_tank_liters", 22.0))
-        tank_cap = float(cfg.get("tank_capacity_liters", 50.0))
-        rated_w = float(cfg.get("solar_rated_watts", 150.0))
-        soil_min = float(cfg.get("soil_moisture_min", 35.0))
-        soil_target = float(cfg.get("soil_moisture_target", 62.0))
-        flow_lpm = float(cfg.get("pump_flow_rate_lpm", 2.5))
+        solar_w = float(reading.get("solar_power_w") if reading.get("solar_power_w") is not None else 95.0)
+        battery_pct = float(reading.get("battery_level_pct") if reading.get("battery_level_pct") is not None else 75.0)
+        tank_liters = float(reading.get("water_tank_liters") if reading.get("water_tank_liters") is not None else 22.0)
+        tank_cap = float(cfg.get("tank_capacity_liters") if cfg.get("tank_capacity_liters") is not None else 50.0)
+        rated_w = float(cfg.get("solar_rated_watts") if cfg.get("solar_rated_watts") is not None else 150.0)
+        soil_min = float(cfg.get("soil_moisture_min") if cfg.get("soil_moisture_min") is not None else 35.0)
+        soil_target = float(cfg.get("soil_moisture_target") if cfg.get("soil_moisture_target") is not None else 62.0)
+        flow_lpm = float(cfg.get("pump_flow_rate_lpm") if cfg.get("pump_flow_rate_lpm") is not None else 2.5)
 
         now = datetime.now(timezone.utc)
         dew_point = self._dew_point(temp_c, humidity_pct)

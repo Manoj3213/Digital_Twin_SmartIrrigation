@@ -63,11 +63,11 @@ def train_and_save_models(model_dir: Path | None = None) -> dict[str, Any]:
     target_dir.mkdir(parents=True, exist_ok=True)
     data = generate_training_data()
 
-    # 1. AWH Yield Model
+    # 1. AWH Yield Model (compact depth/trees and n_jobs=1 for fast, low-RAM cloud hosting)
     X_tr, X_te, y_tr, y_te = train_test_split(data["X_awh"], data["y_awh"], test_size=0.2, random_state=42)
     awh_pipe = Pipeline([
         ("scaler", StandardScaler()),
-        ("model", RandomForestRegressor(n_estimators=90, max_depth=12, random_state=42, n_jobs=-1)),
+        ("model", RandomForestRegressor(n_estimators=40, max_depth=8, random_state=42, n_jobs=1)),
     ])
     awh_pipe.fit(X_tr, y_tr)
     awh_pred = awh_pipe.predict(X_te)
