@@ -62,3 +62,24 @@ def test_crop_suitability_image_and_recommendations():
     assert body["visual_analysis"]["visual_sample_type"] == "Plant / Leaf Canopy Detected"
     assert len(body["recommended_crops"]) >= 5
     assert body["recommended_crops"][0]["suitability_score"] >= body["recommended_crops"][-1]["suitability_score"]
+
+
+def test_weather_429_fallback_and_cache(monkeypatch):
+    import requests
+    from app.routes import crop_suitability as cs_route
+
+    cs_route._WEATHER_CACHE.clear()
+
+    def raise_429(*args, **kwargs):
+        raise requests.HTTPError("429 Client Error: Too Many Requests")
+
+    monkeypatch.setattr(cs_route.requests, "get", raise_429)
+
+    app = create_app()
+    client = app.test_client()
+    res = client.get("/api/crop-suitability/weather?lat=14.6819&lon=77.6006")
+    assert res.status_code == 200
+    data = res.get_json()
+    assert data["source"] == "CLIMATE_BASELINE_FALLBACK"
+    assert len(data["historical_30d"]["dates"]) == 30
+    assert data["historical_30d"]["avg_temp_c"] > 10.0

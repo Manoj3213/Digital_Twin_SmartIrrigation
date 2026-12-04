@@ -3,11 +3,12 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Line } from 'react-chartjs-2'
 import { MapPin, CloudRain, Upload, Sprout, Loader2, FlaskConical, CheckCircle2 } from 'lucide-react'
-import { api } from '@/api/client'
+import { api, fetchOpenMeteoDirect } from '@/api/client'
 import { useLanguage } from '@/context/LanguageContext'
 
 interface WeatherData {
   source: string
+  notice?: string
   latitude: number
   longitude: number
   current?: {
@@ -101,8 +102,9 @@ export const CropSuitability: React.FC = () => {
     }
   }, [])
 
-  // Fetch Open-Meteo historical weather whenever coords change
+  // Fetch weather via backend (cached Open-Meteo -> NASA POWER -> baseline), falling back to browser-direct Open-Meteo if backend fell back to baseline
   useEffect(() => {
+    let cancelled = false
     if (markerRef.current && mapRef.current) {
       markerRef.current.setLatLng([coords.lat, coords.lon])
       mapRef.current.panTo([coords.lat, coords.lon])
@@ -110,16 +112,41 @@ export const CropSuitability: React.FC = () => {
     setWeatherLoading(true)
     api
       .get<WeatherData>(`/api/crop-suitability/weather?lat=${coords.lat}&lon=${coords.lon}`)
-      .then((res) => setWeather(res.data))
-      .catch((err) =>
-        setWeather({
-          source: 'UNAVAILABLE',
-          latitude: coords.lat,
-          longitude: coords.lon,
-          error: err?.response?.data?.error || 'Weather service unreachable.',
-        }),
-      )
-      .finally(() => setWeatherLoading(false))
+      .then(async (res) => {
+        if (cancelled) return
+        const data = res.data
+        if (data.source === 'CLIMATE_BASELINE_FALLBACK' || data.error) {
+          try {
+            const direct = await fetchOpenMeteoDirect(coords.lat, coords.lon)
+            if (!cancelled) setWeather(direct)
+            return
+          } catch {
+            // keep baseline payload if browser also offline
+          }
+        }
+        setWeather(data)
+      })
+      .catch(async (err) => {
+        try {
+          const direct = await fetchOpenMeteoDirect(coords.lat, coords.lon)
+          if (!cancelled) setWeather(direct)
+        } catch {
+          if (!cancelled) {
+            setWeather({
+              source: 'UNAVAILABLE',
+              latitude: coords.lat,
+              longitude: coords.lon,
+              error: err?.response?.data?.error || 'Live weather unavailable right now. Enter soil/climate values below.',
+            })
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setWeatherLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [coords.lat, coords.lon])
 
   const handleAnalyze = async (e: React.FormEvent) => {
@@ -194,11 +221,16 @@ export const CropSuitability: React.FC = () => {
           </div>
 
           {weather?.error ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <div className="break-words rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
               {weather.error}
             </div>
           ) : weather?.historical_30d ? (
             <>
+              {weather.notice && (
+                <div className="mb-2 break-words rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-900">
+                  {weather.notice}
+                </div>
+              )}
               <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
                 <div className="rounded-lg bg-sky-50 p-2.5">
                   <p className="text-[10px] text-slate-500">{t('currAirHumidity')}</p>

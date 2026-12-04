@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import io
+import math
+import time
 from datetime import date, timedelta
 from typing import Any
 
@@ -79,76 +81,183 @@ CROP_KNOWLEDGE_BASE = [
 ]
 
 
+_WEATHER_CACHE: dict[tuple[float, float], tuple[float, dict[str, Any]]] = {}
+_WEATHER_CACHE_TTL_SEC = 1800  # 30-minute cache per ~1km grid cell
+
+
+def _fetch_open_meteo(lat: float, lon: float, start_d: date, end_d: date) -> dict[str, Any]:
+    cur_resp = requests.get(
+        "https://api.open-meteo.com/v1/forecast",
+        params={
+            "latitude": lat,
+            "longitude": lon,
+            "current": "temperature_2m,relative_humidity_2m,rain,soil_moisture_0_to_1cm",
+            "timezone": "auto",
+        },
+        timeout=8,
+    )
+    cur_resp.raise_for_status()
+    cur_json = cur_resp.json().get("current", {})
+
+    hist_resp = requests.get(
+        "https://archive-api.open-meteo.com/v1/archive",
+        params={
+            "latitude": lat,
+            "longitude": lon,
+            "start_date": start_d.isoformat(),
+            "end_date": end_d.isoformat(),
+            "daily": "temperature_2m_mean,relative_humidity_2m_mean,precipitation_sum",
+            "timezone": "auto",
+        },
+        timeout=10,
+    )
+    hist_resp.raise_for_status()
+    daily = hist_resp.json().get("daily", {})
+
+    temps = [t for t in (daily.get("temperature_2m_mean") or []) if t is not None]
+    hums = [h for h in (daily.get("relative_humidity_2m_mean") or []) if h is not None]
+    rains = [r for r in (daily.get("precipitation_sum") or []) if r is not None]
+
+    return {
+        "source": "OPEN_METEO_LIVE",
+        "latitude": round(lat, 4),
+        "longitude": round(lon, 4),
+        "current": {
+            "temperature_c": cur_json.get("temperature_2m"),
+            "humidity_pct": cur_json.get("relative_humidity_2m"),
+            "rain_mm": cur_json.get("rain"),
+            "satellite_surface_soil_moisture_m3m3": cur_json.get("soil_moisture_0_to_1cm"),
+        },
+        "historical_30d": {
+            "dates": daily.get("time") or [],
+            "temp_mean_c": daily.get("temperature_2m_mean") or [],
+            "humidity_mean_pct": daily.get("relative_humidity_2m_mean") or [],
+            "precipitation_mm": daily.get("precipitation_sum") or [],
+            "avg_temp_c": round(sum(temps) / len(temps), 1) if temps else 29.0,
+            "avg_humidity_pct": round(sum(hums) / len(hums), 1) if hums else 60.0,
+            "total_rainfall_mm": round(sum(rains), 1) if rains else 0.0,
+        },
+    }
+
+
+def _fetch_nasa_power(lat: float, lon: float, start_d: date, end_d: date) -> dict[str, Any]:
+    """Secondary live satellite agroclimatology source when Open-Meteo is rate-limited (HTTP 429)."""
+    nasa_end = date.today() - timedelta(days=4)
+    nasa_start = nasa_end - timedelta(days=29)
+    resp = requests.get(
+        "https://power.larc.nasa.gov/api/temporal/daily/point",
+        params={
+            "parameters": "T2M,RH2M,PRECTOTCORR",
+            "community": "AG",
+            "longitude": round(lon, 4),
+            "latitude": round(lat, 4),
+            "start": nasa_start.strftime("%Y%m%d"),
+            "end": nasa_end.strftime("%Y%m%d"),
+            "format": "JSON",
+        },
+        timeout=10,
+    )
+    resp.raise_for_status()
+    params = resp.json().get("properties", {}).get("parameter", {})
+    t_map = params.get("T2M", {})
+    rh_map = params.get("RH2M", {})
+    p_map = params.get("PRECTOTCORR", {})
+
+    dates, temps, hums, rains = [], [], [], []
+    for key in sorted(t_map.keys()):
+        tv, rv, pv = t_map.get(key, -999), rh_map.get(key, -999), p_map.get(key, -999)
+        if tv <= -900 or rv <= -900 or pv <= -900:
+            continue
+        dates.append(f"{key[:4]}-{key[4:6]}-{key[6:8]}")
+        temps.append(round(float(tv), 1))
+        hums.append(round(float(rv), 1))
+        rains.append(round(float(pv), 1))
+
+    if not temps:
+        raise RuntimeError("Empty NASA POWER weather response")
+
+    return {
+        "source": "NASA_POWER_LIVE",
+        "latitude": round(lat, 4),
+        "longitude": round(lon, 4),
+        "current": {
+            "temperature_c": temps[-1],
+            "humidity_pct": hums[-1],
+            "rain_mm": rains[-1],
+            "satellite_surface_soil_moisture_m3m3": None,
+        },
+        "historical_30d": {
+            "dates": dates,
+            "temp_mean_c": temps,
+            "humidity_mean_pct": hums,
+            "precipitation_mm": rains,
+            "avg_temp_c": round(sum(temps) / len(temps), 1),
+            "avg_humidity_pct": round(sum(hums) / len(hums), 1),
+            "total_rainfall_mm": round(sum(rains), 1),
+        },
+    }
+
+
+def _offline_climate_baseline(lat: float, lon: float, start_d: date) -> dict[str, Any]:
+    """Deterministic latitude-based regional baseline if external weather APIs are unreachable or rate-limited."""
+    lat_factor = max(0.0, 1.0 - abs(lat) / 55.0)
+    base_temp = round(18.0 + 13.5 * lat_factor, 1)
+    base_rh = round(54.0 + 10.0 * math.sin(abs(lon) * 0.1), 1)
+    dates, temps, hums, rains = [], [], [], []
+    for i in range(30):
+        d = start_d + timedelta(days=i)
+        dates.append(d.isoformat())
+        temps.append(round(base_temp + 1.4 * math.sin(i * 0.45), 1))
+        hums.append(round(max(30.0, min(88.0, base_rh + 6.0 * math.cos(i * 0.35))), 1))
+        rains.append(round(3.5 if i % 7 == 0 else 0.4, 1))
+    return {
+        "source": "CLIMATE_BASELINE_FALLBACK",
+        "notice": "External weather API is temporarily rate-limited or offline. Displaying regional climate baseline; you may edit weather values below.",
+        "latitude": round(lat, 4),
+        "longitude": round(lon, 4),
+        "current": {
+            "temperature_c": temps[-1],
+            "humidity_pct": hums[-1],
+            "rain_mm": rains[-1],
+            "satellite_surface_soil_moisture_m3m3": None,
+        },
+        "historical_30d": {
+            "dates": dates,
+            "temp_mean_c": temps,
+            "humidity_mean_pct": hums,
+            "precipitation_mm": rains,
+            "avg_temp_c": round(sum(temps) / len(temps), 1),
+            "avg_humidity_pct": round(sum(hums) / len(hums), 1),
+            "total_rainfall_mm": round(sum(rains), 1),
+        },
+    }
+
+
 @crop_suitability_bp.get("/weather")
 def fetch_location_weather():
     lat = float(request.args.get("lat", "14.6819"))  # Default: Anantapur, Andhra Pradesh
     lon = float(request.args.get("lon", "77.6006"))
+    cache_key = (round(lat, 2), round(lon, 2))
+    now_ts = time.time()
+    cached = _WEATHER_CACHE.get(cache_key)
+    if cached and (now_ts - cached[0]) < _WEATHER_CACHE_TTL_SEC:
+        return jsonify({**cached[1], "latitude": round(lat, 4), "longitude": round(lon, 4), "cached": True})
 
     end_d = date.today() - timedelta(days=2)
     start_d = end_d - timedelta(days=29)
 
-    try:
-        # 1. Current weather moisture / humidity / temp from Open-Meteo Forecast
-        cur_resp = requests.get(
-            "https://api.open-meteo.com/v1/forecast",
-            params={
-                "latitude": lat,
-                "longitude": lon,
-                "current": "temperature_2m,relative_humidity_2m,rain,soil_moisture_0_to_1cm",
-                "timezone": "auto",
-            },
-            timeout=8,
-        )
-        cur_resp.raise_for_status()
-        cur_json = cur_resp.json().get("current", {})
+    for fetcher in (
+        lambda: _fetch_open_meteo(lat, lon, start_d, end_d),
+        lambda: _fetch_nasa_power(lat, lon, start_d, end_d),
+    ):
+        try:
+            payload = fetcher()
+            _WEATHER_CACHE[cache_key] = (now_ts, payload)
+            return jsonify(payload)
+        except Exception:
+            continue
 
-        # 2. 30-day Historical weather archive
-        hist_resp = requests.get(
-            "https://archive-api.open-meteo.com/v1/archive",
-            params={
-                "latitude": lat,
-                "longitude": lon,
-                "start_date": start_d.isoformat(),
-                "end_date": end_d.isoformat(),
-                "daily": "temperature_2m_mean,relative_humidity_2m_mean,precipitation_sum",
-                "timezone": "auto",
-            },
-            timeout=10,
-        )
-        hist_resp.raise_for_status()
-        daily = hist_resp.json().get("daily", {})
-
-        temps = [t for t in (daily.get("temperature_2m_mean") or []) if t is not None]
-        hums = [h for h in (daily.get("relative_humidity_2m_mean") or []) if h is not None]
-        rains = [r for r in (daily.get("precipitation_sum") or []) if r is not None]
-
-        return jsonify({
-            "source": "OPEN_METEO_LIVE",
-            "latitude": round(lat, 4),
-            "longitude": round(lon, 4),
-            "current": {
-                "temperature_c": cur_json.get("temperature_2m"),
-                "humidity_pct": cur_json.get("relative_humidity_2m"),
-                "rain_mm": cur_json.get("rain"),
-                "satellite_surface_soil_moisture_m3m3": cur_json.get("soil_moisture_0_to_1cm"),
-            },
-            "historical_30d": {
-                "dates": daily.get("time") or [],
-                "temp_mean_c": daily.get("temperature_2m_mean") or [],
-                "humidity_mean_pct": daily.get("relative_humidity_2m_mean") or [],
-                "precipitation_mm": daily.get("precipitation_sum") or [],
-                "avg_temp_c": round(sum(temps) / len(temps), 1) if temps else 29.0,
-                "avg_humidity_pct": round(sum(hums) / len(hums), 1) if hums else 60.0,
-                "total_rainfall_mm": round(sum(rains), 1) if rains else 0.0,
-            },
-        })
-    except Exception as exc:
-        return jsonify({
-            "source": "UNAVAILABLE",
-            "latitude": round(lat, 4),
-            "longitude": round(lon, 4),
-            "error": f"Could not reach Open-Meteo weather API ({exc}). Enter weather/soil parameters manually.",
-        }), 502
+    return jsonify(_offline_climate_baseline(lat, lon, start_d))
 
 
 def _extract_visual_image_cues(raw_bytes: bytes) -> dict[str, Any]:

@@ -86,3 +86,60 @@ export const twinApi = {
   getAnalyticsSummary: (limit = 100) => api.get(`/api/analytics/summary?limit=${limit}`).then((r) => r.data),
   exportCsvUrl: `${baseURL}/api/analytics/export?format=csv`,
 }
+
+/** Browser-direct Open-Meteo weather fetch used as fallback if shared cloud IP is rate-limited (HTTP 429). */
+export async function fetchOpenMeteoDirect(lat: number, lon: number) {
+  const endD = new Date(Date.now() - 2 * 86400_000)
+  const startD = new Date(endD.getTime() - 29 * 86400_000)
+  const fmt = (d: Date) => d.toISOString().slice(0, 10)
+
+  const [curRes, histRes] = await Promise.all([
+    axios.get('https://api.open-meteo.com/v1/forecast', {
+      params: {
+        latitude: lat,
+        longitude: lon,
+        current: 'temperature_2m,relative_humidity_2m,rain,soil_moisture_0_to_1cm',
+        timezone: 'auto',
+      },
+      timeout: 8000,
+    }),
+    axios.get('https://archive-api.open-meteo.com/v1/archive', {
+      params: {
+        latitude: lat,
+        longitude: lon,
+        start_date: fmt(startD),
+        end_date: fmt(endD),
+        daily: 'temperature_2m_mean,relative_humidity_2m_mean,precipitation_sum',
+        timezone: 'auto',
+      },
+      timeout: 10000,
+    }),
+  ])
+
+  const cur = curRes.data?.current || {}
+  const daily = histRes.data?.daily || {}
+  const temps: number[] = (daily.temperature_2m_mean || []).filter((v: any) => v != null)
+  const hums: number[] = (daily.relative_humidity_2m_mean || []).filter((v: any) => v != null)
+  const rains: number[] = (daily.precipitation_sum || []).filter((v: any) => v != null)
+
+  return {
+    source: 'OPEN_METEO_BROWSER_DIRECT',
+    latitude: Number(lat.toFixed(4)),
+    longitude: Number(lon.toFixed(4)),
+    current: {
+      temperature_c: cur.temperature_2m,
+      humidity_pct: cur.relative_humidity_2m,
+      rain_mm: cur.rain,
+      satellite_surface_soil_moisture_m3m3: cur.soil_moisture_0_to_1cm ?? null,
+    },
+    historical_30d: {
+      dates: daily.time || [],
+      temp_mean_c: daily.temperature_2m_mean || [],
+      humidity_mean_pct: daily.relative_humidity_2m_mean || [],
+      precipitation_mm: daily.precipitation_sum || [],
+      avg_temp_c: temps.length ? Number((temps.reduce((a, b) => a + b, 0) / temps.length).toFixed(1)) : 29.0,
+      avg_humidity_pct: hums.length ? Number((hums.reduce((a, b) => a + b, 0) / hums.length).toFixed(1)) : 60.0,
+      total_rainfall_mm: rains.length ? Number(rains.reduce((a, b) => a + b, 0).toFixed(1)) : 0.0,
+    },
+  }
+}
