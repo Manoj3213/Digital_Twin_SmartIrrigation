@@ -83,3 +83,44 @@ def test_weather_429_fallback_and_cache(monkeypatch):
     assert data["source"] == "CLIMATE_BASELINE_FALLBACK"
     assert len(data["historical_30d"]["dates"]) == 30
     assert data["historical_30d"]["avg_temp_c"] > 10.0
+
+
+def test_image_upload_estimates_chemical_properties():
+    app = create_app()
+    client = app.test_client()
+
+    buf = io.BytesIO()
+    Image.new("RGB", (128, 128), (60, 145, 48)).save(buf, format="PNG")
+    raw = buf.getvalue()
+
+    est_res = client.post(
+        "/api/crop-suitability/estimate-from-image",
+        data={"image": (io.BytesIO(raw), "leaf.png")},
+        content_type="multipart/form-data",
+    )
+    assert est_res.status_code == 200
+    est_props = est_res.get_json()["estimated_chemical_properties"]
+    assert est_props["soil_o2_pct"] > 0
+    assert est_props["nitrogen_mg_kg"] > 0
+    assert est_props["phosphorus_mg_kg"] > 0
+    assert est_props["potassium_mg_kg"] > 0
+    assert est_props["ph"] > 0
+
+    an_res = client.post(
+        "/api/crop-suitability/analyze",
+        data={
+            "image": (io.BytesIO(raw), "leaf.png"),
+            "avg_temp_c": "29.0",
+            "total_rainfall_mm": "55.0",
+            "soil_o2_pct": "0",
+            "nitrogen_mg_kg": "0",
+            "phosphorus_mg_kg": "0",
+            "potassium_mg_kg": "0",
+            "ph": "0",
+        },
+        content_type="multipart/form-data",
+    )
+    assert an_res.status_code == 200
+    used = an_res.get_json()["chemical_properties_used"]
+    assert used["source"] == "AI_IMAGE_VISUAL_ESTIMATE"
+    assert used["nitrogen_mg_kg"] == est_props["nitrogen_mg_kg"]

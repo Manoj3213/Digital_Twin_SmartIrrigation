@@ -60,9 +60,12 @@ export const CropSuitability: React.FC = () => {
     potassium_mg_kg: 0,
     ph: 0,
   })
+  const [estimatingImage, setEstimatingImage] = useState(false)
+  const [chemSourceNote, setChemSourceNote] = useState<string | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [analysis, setAnalysis] = useState<{
     visual_analysis: any
+    chemical_properties_used?: any
     recommended_crops: CropRec[]
   } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -149,6 +152,37 @@ export const CropSuitability: React.FC = () => {
     }
   }, [coords.lat, coords.lon])
 
+  const handleImageUpload = async (file: File) => {
+    setImageFile(file)
+    setPreviewUrl(URL.createObjectURL(file))
+    setEstimatingImage(true)
+    setError(null)
+    try {
+      const form = new FormData()
+      form.append('image', file)
+      const res = await api.post('/api/crop-suitability/estimate-from-image', form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      const est = res.data?.estimated_chemical_properties
+      if (est) {
+        setChem({
+          soil_o2_pct: est.soil_o2_pct ?? 0,
+          nitrogen_mg_kg: est.nitrogen_mg_kg ?? 0,
+          phosphorus_mg_kg: est.phosphorus_mg_kg ?? 0,
+          potassium_mg_kg: est.potassium_mg_kg ?? 0,
+          ph: est.ph ?? 0,
+        })
+        setChemSourceNote(
+          `Auto-predicted from uploaded image (${res.data?.visual_analysis?.visual_sample_type || 'Visual CV estimate'} — editable)`,
+        )
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.error || 'Could not extract chemical predictions from the uploaded image.')
+    } finally {
+      setEstimatingImage(false)
+    }
+  }
+
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault()
     setAnalyzing(true)
@@ -168,6 +202,16 @@ export const CropSuitability: React.FC = () => {
         headers: { 'Content-Type': 'multipart/form-data' },
       })
       setAnalysis(res.data)
+      if (res.data?.chemical_properties_used && res.data.chemical_properties_used.source === 'AI_IMAGE_VISUAL_ESTIMATE') {
+        const u = res.data.chemical_properties_used
+        setChem({
+          soil_o2_pct: u.soil_o2_pct ?? 0,
+          nitrogen_mg_kg: u.nitrogen_mg_kg ?? 0,
+          phosphorus_mg_kg: u.phosphorus_mg_kg ?? 0,
+          potassium_mg_kg: u.potassium_mg_kg ?? 0,
+          ph: u.ph ?? 0,
+        })
+      }
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Crop suitability analysis failed.')
     } finally {
@@ -314,13 +358,25 @@ export const CropSuitability: React.FC = () => {
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0]
-                  if (f) {
-                    setImageFile(f)
-                    setPreviewUrl(URL.createObjectURL(f))
-                  }
+                  e.target.value = ''
+                  if (f) handleImageUpload(f)
                 }}
               />
             </label>
+            {imageFile && (
+              <button
+                type="button"
+                onClick={() => {
+                  setImageFile(null)
+                  setPreviewUrl(null)
+                  setChem({ soil_o2_pct: 0, nitrogen_mg_kg: 0, phosphorus_mg_kg: 0, potassium_mg_kg: 0, ph: 0 })
+                  setChemSourceNote(null)
+                }}
+                className="ml-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Reset (0)
+              </button>
+            )}
             <div className="mt-3 flex h-40 items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-300 bg-slate-50">
               {previewUrl ? (
                 <img src={previewUrl} alt="Soil or plant sample" className="h-full w-full object-contain" />
@@ -331,10 +387,21 @@ export const CropSuitability: React.FC = () => {
           </div>
 
           <div className="space-y-3">
-            <p className="text-[11px] text-slate-500">
-              Enter soil-test card or sensor chemical properties (RGB cameras cannot directly measure ppm phosphorus or
-              soil O₂ without lab calibration):
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-500">
+                Upload a soil or crop image to auto-predict optical proxy values below, or enter your soil-test card measurements:
+              </p>
+              {estimatingImage && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Predicting O₂, N, P, K & pH...
+                </span>
+              )}
+              {chemSourceNote && !estimatingImage && (
+                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                  {chemSourceNote}
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 text-xs">
               {[
                 { k: 'soil_o2_pct', label: 'Soil O₂ Content (%)', step: '0.5', min: '0' },
@@ -379,6 +446,15 @@ export const CropSuitability: React.FC = () => {
                 <span>Chlorophyll Greenness Index: <strong>{analysis.visual_analysis.chlorophyll_greenness_index}</strong></span>
                 <span>Texture Roughness: <strong>{analysis.visual_analysis.texture_roughness}</strong></span>
               </div>
+              {analysis.chemical_properties_used && (
+                <div className="mt-2 flex flex-wrap gap-3 text-emerald-900">
+                  <span>Predicted/Used Soil O₂: <strong>{analysis.chemical_properties_used.soil_o2_pct}%</strong></span>
+                  <span>N: <strong>{analysis.chemical_properties_used.nitrogen_mg_kg} mg/kg</strong></span>
+                  <span>P: <strong>{analysis.chemical_properties_used.phosphorus_mg_kg} mg/kg</strong></span>
+                  <span>K: <strong>{analysis.chemical_properties_used.potassium_mg_kg} mg/kg</strong></span>
+                  <span>pH: <strong>{analysis.chemical_properties_used.ph}</strong></span>
+                </div>
+              )}
               <p className="mt-1.5 text-[11px] text-slate-500">{analysis.visual_analysis.disclaimer}</p>
             </div>
           )}

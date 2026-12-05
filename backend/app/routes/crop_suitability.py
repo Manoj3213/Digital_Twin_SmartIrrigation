@@ -261,7 +261,7 @@ def fetch_location_weather():
 
 
 def _extract_visual_image_cues(raw_bytes: bytes) -> dict[str, Any]:
-    """Compute honest RGB/HSV visual indicators (moisture darkness, green vigor, texture) without faking chemical NPK."""
+    """Compute honest RGB/texture visual indicators and deterministic CV proxy chemistry estimates."""
     img = Image.open(io.BytesIO(raw_bytes)).convert("RGB").resize((224, 224))
     arr = np.asarray(img, dtype=np.float32) / 255.0
     r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
@@ -269,27 +269,70 @@ def _extract_visual_image_cues(raw_bytes: bytes) -> dict[str, Any]:
     green_excess = float(np.mean(g - 0.5 * (r + b)))
     red_iron_tint = float(np.mean(r - b))
     texture_var = float(np.std(arr))
+    darkness = 1.0 - brightness
 
-    # Visual soil-surface / plant cues (NOT chemical lab ppm measurements)
+    max_c = np.maximum(np.maximum(r, g), b)
+    min_c = np.minimum(np.minimum(r, g), b)
+    saturation = float(np.mean((max_c - min_c) / (max_c + 1e-4)))
+
+    # Visual soil-surface / plant cues and deterministic optical proxy estimates
     if green_excess > 0.05:
         sample_kind = "Plant / Leaf Canopy Detected"
         vigor = "Healthy Chlorophyll" if green_excess > 0.1 else "Mild Chlorosis / Stress"
+        chlorophyll_norm = max(0.0, min(1.0, (green_excess - 0.03) / 0.22))
+        est_o2 = round(15.2 + 4.8 * (1.0 - max(0.0, darkness - 0.55)), 1)
+        est_n = round(38.0 + 72.0 * chlorophyll_norm, 1)
+        est_p = round(22.0 + 28.0 * chlorophyll_norm * (1.0 - max(0.0, red_iron_tint) * 0.4), 1)
+        est_k = round(40.0 + 48.0 * (0.6 * chlorophyll_norm + 0.4 * max(0.0, 1.0 - texture_var * 2.0)), 1)
+        est_ph = round(max(5.8, min(7.4, 6.2 + 0.7 * chlorophyll_norm - 0.4 * max(0.0, red_iron_tint))), 1)
     else:
         sample_kind = "Bare Soil Surface Detected"
         vigor = "Dark / Organic or Moist Surface" if brightness < 0.38 else "Light / Dry Mineral Surface"
+        aeration_norm = max(0.0, min(1.0, 0.55 * (1.0 - max(0.0, darkness - 0.65) * 1.4) + 0.45 * min(1.0, texture_var * 4.5)))
+        organic_norm = max(0.0, min(1.0, (darkness - 0.18) / 0.65))
+        est_o2 = round(max(10.5, min(21.0, 11.5 + 9.2 * aeration_norm)), 1)
+        est_n = round(max(20.0, min(98.0, 24.0 + 68.0 * organic_norm)), 1)
+        est_p = round(max(16.0, min(52.0, 18.0 + 26.0 * (0.6 * organic_norm + 0.4 * (1.0 - abs(red_iron_tint))) )), 1)
+        est_k = round(max(28.0, min(90.0, 32.0 + 46.0 * (0.5 * saturation + 0.5 * organic_norm))), 1)
+        # Red laterite iron-oxide tint skews slightly acidic; pale/gray calcareous crust skews slightly alkaline
+        est_ph = round(max(5.3, min(8.1, 6.9 - 2.4 * max(0.0, red_iron_tint) + 0.9 * max(0.0, brightness - 0.62))), 1)
+
+    estimated_props = {
+        "soil_o2_pct": est_o2,
+        "nitrogen_mg_kg": est_n,
+        "phosphorus_mg_kg": est_p,
+        "potassium_mg_kg": est_k,
+        "ph": est_ph,
+    }
 
     return {
         "visual_sample_type": sample_kind,
         "visual_assessment": vigor,
-        "surface_darkness_index": round((1.0 - brightness) * 100.0, 1),
+        "surface_darkness_index": round(darkness * 100.0, 1),
         "chlorophyll_greenness_index": round(max(0.0, min(100.0, (green_excess + 0.1) * 250.0)), 1),
         "iron_oxide_redness_index": round(max(0.0, min(100.0, (red_iron_tint + 0.1) * 200.0)), 1),
         "texture_roughness": round(texture_var * 100.0, 1),
+        "estimated_chemical_properties": estimated_props,
         "disclaimer": (
-            "RGB images estimate visual surface wetness and foliage greenness only. "
-            "Chemical values (O₂, Nitrogen, Phosphorus, Potassium, pH) come from your entered soil-test card or sensors."
+            "Visual estimates use RGB/texture optical proxies from your uploaded image (not a chemical laboratory test). "
+            "You can edit any O₂, N, P, K, or pH field with soil-test card measurements."
         ),
     }
+
+
+@crop_suitability_bp.post("/estimate-from-image")
+def estimate_chemistry_from_image():
+    image_file = request.files.get("image")
+    if not image_file or not image_file.filename:
+        return jsonify({"error": "No soil or plant image uploaded."}), 400
+    try:
+        visual_cues = _extract_visual_image_cues(image_file.read())
+    except Exception as exc:
+        return jsonify({"error": f"Invalid uploaded image: {exc}"}), 400
+    return jsonify({
+        "visual_analysis": visual_cues,
+        "estimated_chemical_properties": visual_cues["estimated_chemical_properties"],
+    })
 
 
 @crop_suitability_bp.post("/analyze")
@@ -312,6 +355,17 @@ def analyze_crop_suitability():
     potassium = float(data.get("potassium_mg_kg") or 0.0)
     ph_val = float(data.get("ph") or 0.0)
     has_chem_inputs = any(v > 0.0 for v in (soil_o2_pct, nitrogen, phosphorus, potassium, ph_val))
+    chem_source = "USER_SOIL_TEST_CARD_INPUT"
+
+    if not has_chem_inputs and visual_cues is not None:
+        est = visual_cues["estimated_chemical_properties"]
+        soil_o2_pct = est["soil_o2_pct"]
+        nitrogen = est["nitrogen_mg_kg"]
+        phosphorus = est["phosphorus_mg_kg"]
+        potassium = est["potassium_mg_kg"]
+        ph_val = est["ph"]
+        has_chem_inputs = True
+        chem_source = "AI_IMAGE_VISUAL_ESTIMATE"
 
     recommendations = []
     for entry in CROP_KNOWLEDGE_BASE:
@@ -375,7 +429,7 @@ def analyze_crop_suitability():
     return jsonify({
         "visual_analysis": visual_cues,
         "chemical_properties_used": {
-            "source": "USER_SOIL_TEST_CARD_INPUT",
+            "source": chem_source if has_chem_inputs else "NOT_PROVIDED",
             "soil_o2_pct": soil_o2_pct,
             "nitrogen_mg_kg": nitrogen,
             "phosphorus_mg_kg": phosphorus,
